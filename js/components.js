@@ -231,8 +231,13 @@ export function renderOnboardingScreen(state) {
                     </div>
                     <div class="text-muted" style="font-size:0.86rem;display:grid;gap:4px;">
                       <div>📍 ${escapeHtml(m.address || 'ঠিকানা উল্লেখ নেই')}</div>
-                      <div>👑 ম্যানেজার: <strong>${escapeHtml(m.manager_name || 'ম্যানেজার')}</strong></div>
+                      <div>👑 ম্যানেজার: <strong>${escapeHtml(m.manager_name || 'নির্ধারিত নয়')}</strong></div>
                       <div>📞 যোগাযোগ: ${escapeHtml(m.contact_phone || '—')}</div>
+                      ${
+                        Number(m.total_house_rent) > 0
+                          ? `<div>🏠 মোট বাসা ভাড়া: <strong>${formatMoney(m.total_house_rent)}</strong> (পূর্ণ হলে প্রতি সিট ≈ ${formatMoney(Number(m.total_house_rent) / Math.max(m.total_seats || 1, 1))})</div>`
+                          : ''
+                      }
                     </div>
                     ${m.description ? `<p class="text-muted" style="margin:8px 0 0;font-size:0.84rem;">${escapeHtml(m.description)}</p>` : ''}
                   </div>
@@ -294,6 +299,11 @@ export function renderOnboardingScreen(state) {
           <label class="form-label" for="reg-mess-seats">মেসের মোট সিট সংখ্যা (ম্যানেজারসহ) *</label>
           <input class="form-input" id="reg-mess-seats" name="totalSeats" type="number" min="1" max="500" required placeholder="যেমন: 10" value="10" />
           <small class="text-muted" style="font-size:0.77rem;">সিট পূর্ণ হয়ে গেলে নতুন কেউ এই মেসে যুক্ত হতে পারবে না।</small>
+        </div>
+        <div class="form-group full">
+          <label class="form-label" for="reg-mess-rent">মোট মাসিক বাসা ভাড়া (টাকা) *</label>
+          <input class="form-input" id="reg-mess-rent" name="totalHouseRent" type="number" min="0" step="1" required placeholder="যেমন: 27000" value="0" />
+          <small class="text-muted" style="font-size:0.77rem;">পুরো মেসের মোট বাসা ভাড়া দিন — যতজন সদস্য যুক্ত হবে সবার মাঝে অটোমেটিক সমান ভাগ হয়ে সিট ভাড়া হিসাব হবে।</small>
         </div>
         <div class="form-group full">
           <label class="form-label" for="reg-mess-desc">মেস সম্পর্কে তথ্য (খাবার, রুম সুবিধা ইত্যাদি)</label>
@@ -1818,10 +1828,40 @@ export function renderDepositsView(state) {
 // ============================================================================
 export function renderBillsView(state) {
   const { workspace, accounting } = state;
+  const mess = workspace.mess;
   const isCurrentManager = canManageMess(state);
   const memberMap = new Map(workspace.members.map((m) => [m.user_id, m]));
+  const totalHouseRent = Number(mess.total_house_rent) || 0;
 
   return `
+    <!-- Auto Total House Rent Equal-Split Banner -->
+    <div class="card" style="margin-bottom:18px;border-color:var(--primary);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;">
+      <div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <h2 class="card-title" style="margin:0;">🏠 মোট মাসিক বাসা ভাড়া (সদস্যদের মাঝে অটো ভাগ)</h2>
+          ${
+            accounting.autoHouseRentApplied
+              ? `<span class="badge badge-success">✅ অটো ভাগ সক্রিয়</span>`
+              : totalHouseRent > 0
+                ? `<span class="badge badge-info">ℹ️ কাস্টম ভাড়া এন্ট্রি ব্যবহৃত</span>`
+                : `<span class="badge badge-warning">সেট করা হয়নি</span>`
+          }
+        </div>
+        <p class="card-subtitle" style="margin-top:4px;">
+          ${
+            totalHouseRent > 0
+              ? `মোট বাসা ভাড়া <strong>${formatMoney(totalHouseRent)}</strong> ÷ বর্তমান সক্রিয় সদস্য <strong>${accounting.activeMemberCount} জন</strong> = জনপ্রতি সিট ভাড়া <strong style="color:var(--primary);font-size:1rem;">${formatMoney(accounting.autoHouseRentPerMember)}</strong> (নতুন সদস্য যুক্ত হলেই অটোমেটিক ভাগ কমে/সমন্বয় হয়ে যাবে)।`
+              : 'মোট বাসা ভাড়ার অ্যামাউন্ট সেট করে দিলে যতজন সদস্য মেসে যুক্ত থাকবে সবার মাঝে অটোমেটিক সমান ভাগ হয়ে যাবে।'
+          }
+        </p>
+      </div>
+      ${
+        isCurrentManager
+          ? `<button type="button" class="btn btn-primary btn-sm" data-open-modal="edit-mess">✏️ মোট বাসা ভাড়া সেট / এডিট</button>`
+          : ''
+      }
+    </div>
+
     <div class="kpi-grid">
       <div class="kpi-card">
         <span class="kpi-label">সবার সমান ভাগ বিল <span>⚡</span></span>
@@ -2034,7 +2074,7 @@ export function renderSummaryView(state) {
 // 10. VIEW: MEMBERS & MESS INFO
 // ============================================================================
 export function renderMembersView(state) {
-  const { workspace } = state;
+  const { workspace, accounting } = state;
   const mess = workspace.mess;
   const isCurrentManager = canManageMess(state);
   const activeMembers = workspace.members.filter((m) => m.status === 'active');
@@ -2042,6 +2082,8 @@ export function renderMembersView(state) {
   const leftMembers = workspace.members.filter((m) => m.status === 'left');
   const availableSeats = Math.max((mess.total_seats || 0) - activeMembers.length, 0);
   const seatPct = Math.min(100, Math.round((activeMembers.length / Math.max(mess.total_seats || 1, 1)) * 100));
+  const totalHouseRent = Number(mess.total_house_rent) || 0;
+  const autoRentEach = totalHouseRent > 0 && activeMembers.length > 0 ? totalHouseRent / activeMembers.length : 0;
 
   return `
     <div class="stack">
@@ -2061,6 +2103,9 @@ export function renderMembersView(state) {
           </div>
           <div style="display:grid;gap:10px;font-size:0.92rem;">
             <div><strong>যোগাযোগ:</strong> ${escapeHtml(mess.contact_phone || '—')}</div>
+            <div>
+              <strong>মোট মাসিক বাসা ভাড়া:</strong> ${totalHouseRent > 0 ? `<strong>${formatMoney(totalHouseRent)}</strong> • জনপ্রতি (অটো ভাগ): <strong style="color:var(--primary);">${formatMoney(autoRentEach)}</strong>` : '<span class="text-muted">সেট করা হয়নি (এডিট থেকে সেট করুন)</span>'}
+            </div>
             <div class="seat-bar-wrap">
               <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.88rem;">
                 <span><strong>সিট অবস্থা:</strong> ${activeMembers.length} / ${mess.total_seats} জন</span>
@@ -2189,7 +2234,13 @@ export function renderMembersView(state) {
                       <td>${m.profile?.blood_group ? `<span class="badge badge-danger">${escapeHtml(m.profile.blood_group)}</span>` : '—'}</td>
                       <td>${escapeHtml(m.profile?.home_district || '—')}</td>
                       <td>${escapeHtml(m.profile?.emergency_contact || '—')}</td>
-                      <td class="num fw-700">${formatMoney(m.seat_rent)}</td>
+                      <td class="num fw-700">
+                        ${
+                          accounting?.autoHouseRentApplied
+                            ? `${formatMoney(autoRentEach)} <span class="badge badge-primary" style="font-size:0.68rem;">অটো</span>`
+                            : formatMoney(m.seat_rent)
+                        }
+                      </td>
                       ${
                         isCurrentManager
                           ? `<td class="center"><button type="button" class="btn btn-secondary btn-sm" data-edit-member="${escapeHtml(m.id)}">✏️ এডিট</button></td>`

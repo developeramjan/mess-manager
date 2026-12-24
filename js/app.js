@@ -280,6 +280,7 @@ async function loadWorkspace() {
   );
   state.workspace = ws;
   state.accounting = computeMonthlyAccounting({
+    mess: ws.mess,
     members: ws.members,
     meals: ws.meals,
     bazar: ws.bazar,
@@ -942,6 +943,11 @@ function openActionModal(type, extraId = null) {
           <input class="form-input" type="number" min="1" max="500" name="total_seats" value="${ms.total_seats}" />
         </div>
         <div class="form-group full">
+          <label class="form-label">মোট মাসিক বাসা ভাড়া (টাকা)</label>
+          <input class="form-input" type="number" min="0" step="1" name="total_house_rent" value="${Number(ms.total_house_rent) || 0}" placeholder="যেমন: 27000" />
+          <small class="text-muted" style="font-size:0.76rem;">মোট ভাড়া বসালে যতজন সক্রিয় সদস্য থাকবে সবার মাঝে অটোমেটিক সমান ভাগ হয়ে যাবে।</small>
+        </div>
+        <div class="form-group full">
           <label class="form-label">বিবরণ</label>
           <textarea class="form-textarea" name="description">${escapeHtml(ms.description || '')}</textarea>
         </div>
@@ -1386,6 +1392,7 @@ function bindModalFormHandlers() {
         address: String(fd.get('address') || '').trim(),
         contact_phone: String(fd.get('contact_phone') || '').trim(),
         total_seats: Number(fd.get('total_seats')) || 10,
+        total_house_rent: Number(fd.get('total_house_rent')) || 0,
         description: String(fd.get('description') || '').trim(),
       });
       closeModal();
@@ -1592,6 +1599,7 @@ function bindGlobalEvents() {
         address: String(fd.get('address')),
         contactPhone: String(fd.get('contactPhone')),
         totalSeats: Number(fd.get('totalSeats')) || 10,
+        totalHouseRent: Number(fd.get('totalHouseRent')) || 0,
         description: String(fd.get('description') || ''),
       });
       showToast('মেস রেজিস্ট্রেশন জমা হয়েছে! অ্যাডমিন অ্যাপ্রুভ করলে অ্যাক্টিভ হবে।', 'success');

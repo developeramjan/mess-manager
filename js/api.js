@@ -112,6 +112,7 @@ function buildInitialDemoDb() {
     address: 'বাসা ১৪, রোড ৬/এ, ধানমন্ডি, ঢাকা',
     contact_phone: '01711-234567',
     total_seats: 12,
+    total_house_rent: 18000,
     description: 'সুশৃঙ্খল ও পরিচ্ছন্ন ছাত্র মেস। ৩ বেলা মানসম্মত খাবার।',
     join_code: 'MS-7K4P9X',
     status: 'active',
@@ -396,7 +397,7 @@ export async function fetchMyMesses(userId) {
     });
 }
 
-export async function registerMess({ name, address, contactPhone, totalSeats, description }) {
+export async function registerMess({ name, address, contactPhone, totalSeats, totalHouseRent = 0, description }) {
   if (demoActive) {
     const db = ensureDemoDb();
     const user = getDemoCurrentUser(db);
@@ -407,6 +408,7 @@ export async function registerMess({ name, address, contactPhone, totalSeats, de
       address: address.trim(),
       contact_phone: contactPhone.trim(),
       total_seats: Number(totalSeats) || 10,
+      total_house_rent: Number(totalHouseRent) || 0,
       description: description.trim(),
       join_code: code,
       status: 'pending',
@@ -435,6 +437,7 @@ export async function registerMess({ name, address, contactPhone, totalSeats, de
     p_contact_phone: contactPhone,
     p_total_seats: Number(totalSeats) || 10,
     p_description: description || '',
+    p_total_house_rent: Number(totalHouseRent) || 0,
   });
   if (error) throw error;
   return data;
@@ -466,6 +469,7 @@ export async function fetchActiveMessesDirectory(userId) {
           contact_phone: m.contact_phone,
           description: m.description,
           total_seats: m.total_seats,
+          total_house_rent: Number(m.total_house_rent) || 0,
           occupied_seats: occupied,
           available_seats: Math.max(m.total_seats - occupied, 0),
           manager_name: profMap.get(mgrId)?.full_name || 'ম্যানেজার',

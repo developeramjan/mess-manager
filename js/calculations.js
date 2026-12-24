@@ -8,7 +8,7 @@
  *    ধনাত্মক (+) মানে সদস্য ফেরত পাবে, ঋণাত্মক (-) মানে সদস্যের বকেয়া দিতে হবে।
  */
 
-export function computeMonthlyAccounting({ members = [], meals = [], bazar = [], deposits = [], fixedExpenses = [] }) {
+export function computeMonthlyAccounting({ mess = null, members = [], meals = [], bazar = [], deposits = [], fixedExpenses = [] }) {
   const activeMembers = members.filter((m) => m.status === 'active');
 
   // Include anyone who has financial/meal records this month even if they left mid-month
@@ -90,7 +90,18 @@ export function computeMonthlyAccounting({ members = [], meals = [], bazar = [],
     }
   }
 
+  // Automatic Total House Rent equal split among active members
+  // (Applied automatically when mess.total_house_rent > 0 and no manual 'বাসা ভাড়া' override exists for this month)
+  const totalHouseRent = Number(mess?.total_house_rent) || 0;
+  const hasExplicitRentInMonth = fixedExpenses.some((f) => f.category === 'বাসা ভাড়া');
+  const autoHouseRentApplied = totalHouseRent > 0 && !hasExplicitRentInMonth;
+  if (autoHouseRentApplied) {
+    totalFixedEqual += totalHouseRent;
+    fixedByCategory.set('বাসা ভাড়া (অটো ভাগ)', totalHouseRent);
+  }
+
   const splitMemberCount = Math.max(activeMembers.length, 1);
+  const autoHouseRentPerMember = totalHouseRent > 0 && activeMembers.length > 0 ? totalHouseRent / activeMembers.length : 0;
   const equalSharePerActive = activeMembers.length > 0 ? totalFixedEqual / splitMemberCount : 0;
   const totalFixedAll = totalFixedEqual + totalFixedIndividual;
 
@@ -159,6 +170,9 @@ export function computeMonthlyAccounting({ members = [], meals = [], bazar = [],
     totalFixedIndividual,
     totalFixedAll,
     equalSharePerActive,
+    totalHouseRent,
+    autoHouseRentApplied,
+    autoHouseRentPerMember,
     totalAllExpenses,
     fixedByCategory: Array.from(fixedByCategory.entries()),
     memberRows,
