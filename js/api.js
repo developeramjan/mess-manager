@@ -683,6 +683,12 @@ export async function fetchMessWorkspaceData(messId, monthKey, userId) {
     const upcomingMealOffs = db.meals
       .filter((m) => m.mess_id === messId && m.is_member_off && m.meal_date >= today)
       .sort((a, b) => a.meal_date.localeCompare(b.meal_date));
+    const mealOffRequests = (db.meal_off_requests || [])
+      .filter((r) => r.mess_id === messId)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at));
+    const mealSubmissions = (db.meal_submissions || [])
+      .filter((s) => s.mess_id === messId && (s.month_key === monthKey || s.status === 'pending'))
+      .sort((a, b) => b.meal_date.localeCompare(a.meal_date));
     const currentManagerId = resolveEffectiveManagerId(monthlyManagers, mess, curMonth, members);
     const selectedMonthManagerId = resolveEffectiveManagerId(monthlyManagers, mess, monthKey, members);
 
@@ -695,6 +701,8 @@ export async function fetchMessWorkspaceData(messId, monthKey, userId) {
       meals,
       liveMeals,
       upcomingMealOffs,
+      mealOffRequests,
+      mealSubmissions,
       bazar,
       deposits,
       fixedExpenses,
@@ -712,6 +720,8 @@ export async function fetchMessWorkspaceData(messId, monthKey, userId) {
     mealsRes,
     liveMealsRes,
     upcomingOffsRes,
+    offReqsRes,
+    mealSubsRes,
     bazarRes,
     depositsRes,
     fixedRes,
@@ -724,6 +734,8 @@ export async function fetchMessWorkspaceData(messId, monthKey, userId) {
     sb.from('meals').select('*').eq('mess_id', messId).eq('month_key', monthKey),
     sb.from('meals').select('*').eq('mess_id', messId).in('meal_date', [today, tomorrow]),
     sb.from('meals').select('*').eq('mess_id', messId).eq('is_member_off', true).gte('meal_date', today).order('meal_date', { ascending: true }),
+    sb.from('meal_off_requests').select('*').eq('mess_id', messId).order('created_at', { ascending: false }).limit(50),
+    sb.from('meal_submissions').select('*').eq('mess_id', messId).or(`month_key.eq.${monthKey},status.eq.pending`).order('meal_date', { ascending: false }).order('created_at', { ascending: false }).limit(120),
     sb.from('bazar_expenses').select('*').eq('mess_id', messId).eq('month_key', monthKey).order('expense_date', { ascending: false }).order('created_at', { ascending: false }),
     sb.from('deposits').select('*').eq('mess_id', messId).eq('month_key', monthKey).order('deposit_date', { ascending: false }).order('created_at', { ascending: false }),
     sb.from('fixed_expenses').select('*').eq('mess_id', messId).eq('month_key', monthKey).order('expense_date', { ascending: false }).order('created_at', { ascending: false }),
@@ -731,7 +743,7 @@ export async function fetchMessWorkspaceData(messId, monthKey, userId) {
     sb.from('notification_reads').select('notification_id').eq('user_id', userId),
   ]);
 
-  const firstErr = [messRes, membersRes, managersRes, mealsRes, liveMealsRes, upcomingOffsRes, bazarRes, depositsRes, fixedRes, noticesRes, readsRes].find((r) => r.error)?.error;
+  const firstErr = [messRes, membersRes, managersRes, mealsRes, liveMealsRes, upcomingOffsRes, offReqsRes, mealSubsRes, bazarRes, depositsRes, fixedRes, noticesRes, readsRes].find((r) => r.error)?.error;
   if (firstErr) throw firstErr;
 
   const readSet = new Set((readsRes.data || []).map((r) => r.notification_id));
@@ -754,6 +766,8 @@ export async function fetchMessWorkspaceData(messId, monthKey, userId) {
     meals: mealsRes.data || [],
     liveMeals: liveMealsRes.data || [],
     upcomingMealOffs: upcomingOffsRes.data || [],
+    mealOffRequests: offReqsRes.data || [],
+    mealSubmissions: mealSubsRes.data || [],
     bazar: bazarRes.data || [],
     deposits: depositsRes.data || [],
     fixedExpenses: fixedRes.data || [],
@@ -951,6 +965,247 @@ export async function memberReopenMeals(messId, dates = []) {
   const { data, error } = await sb.rpc('member_reopen_meals', {
     p_mess_id: messId,
     p_dates: cleanDates,
+  });
+  if (error) throw error;
+  return data;
+}
+
+// --- MEAL-OFF REQUESTS (Member requests days + resume slot -> Manager approves) ---
+
+export async function memberSubmitMealOffRequest({
+  messId,
+  startDate,
+  endDate,
+  startSlot = 'breakfast',
+  resumeDate = null,
+  resumeSlot = 'breakfast',
+  reason = '',
+}) {
+  const today = getTodayDhakaDate();
+  if (!startDate || startDate <= today) {
+    throw new Error('চলমান দিন বা অতীতের তারিখের মিল বন্ধের অনুরোধ করা যাবে না। অন্তত ১ দিন আগে জানাতে হবে।');
+  }
+  const end = endDate || startDate;
+  const resumeDt = resumeDate || addDays(end, 1);
+
+  if (demoActive) {
+    const db = ensureDemoDb();
+    const user = getDemoCurrentUser(db);
+    db.meal_off_requests = db.meal_off_requests || [];
+    const req = {
+      id: makeId('moff'),
+      mess_id: messId,
+      user_id: user.id,
+      start_date: startDate,
+      end_date: end,
+      start_slot: startSlot,
+      resume_date: resumeDt,
+      resume_slot: resumeSlot,
+      reason: reason.trim(),
+      status: 'pending',
+      manager_note: '',
+      created_at: new Date().toISOString(),
+    };
+    db.meal_off_requests.unshift(req);
+    saveDemoDb(db);
+    return req;
+  }
+
+  const sb = await getSupabase();
+  const { data, error } = await sb.rpc('member_submit_meal_off_request', {
+    p_mess_id: messId,
+    p_start_date: startDate,
+    p_end_date: end,
+    p_start_slot: startSlot,
+    p_resume_date: resumeDt,
+    p_resume_slot: resumeSlot,
+    p_reason: reason.trim(),
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function managerReviewMealOffRequest(requestId, approve, managerNote = '') {
+  if (demoActive) {
+    const db = ensureDemoDb();
+    db.meal_off_requests = db.meal_off_requests || [];
+    const req = db.meal_off_requests.find((r) => r.id === requestId);
+    if (!req) throw new Error('অনুরোধটি পাওয়া যায়নি।');
+    req.status = approve ? 'approved' : 'rejected';
+    req.manager_note = managerNote.trim();
+    if (approve) {
+      let dt = req.start_date;
+      while (dt <= req.resume_date) {
+        let ob = true, ol = true, od = true;
+        if (dt === req.start_date) {
+          if (req.start_slot === 'lunch') ob = false;
+          if (req.start_slot === 'dinner') { ob = false; ol = false; }
+        }
+        if (dt === req.resume_date) {
+          if (req.resume_slot === 'breakfast') { ob = false; ol = false; od = false; }
+          else if (req.resume_slot === 'lunch') { ol = false; od = false; }
+          else if (req.resume_slot === 'dinner') { od = false; }
+        }
+        if (ob || ol || od) {
+          const idx = db.meals.findIndex((m) => m.mess_id === req.mess_id && m.user_id === req.user_id && m.meal_date === dt);
+          const rec = {
+            id: idx >= 0 ? db.meals[idx].id : makeId('meal'),
+            mess_id: req.mess_id,
+            user_id: req.user_id,
+            meal_date: dt,
+            month_key: dt.slice(0, 7),
+            breakfast: 0, lunch: 0, dinner: 0, guest_meal: 0,
+            is_member_off: true, off_breakfast: ob, off_lunch: ol, off_dinner: od,
+            off_reason: req.reason,
+            note: `মিল বন্ধ${req.reason ? ': ' + req.reason : ''}`,
+          };
+          if (idx >= 0) db.meals[idx] = rec;
+          else db.meals.push(rec);
+        }
+        dt = addDays(dt, 1);
+      }
+    }
+    saveDemoDb(db);
+    return req;
+  }
+
+  const sb = await getSupabase();
+  const { data, error } = await sb.rpc('manager_review_meal_off_request', {
+    p_request_id: requestId,
+    p_approve: Boolean(approve),
+    p_manager_note: managerNote.trim(),
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function memberCancelMealOffRequest(requestId) {
+  if (demoActive) {
+    const db = ensureDemoDb();
+    const req = (db.meal_off_requests || []).find((r) => r.id === requestId);
+    if (req && req.status === 'pending') req.status = 'cancelled';
+    saveDemoDb(db);
+    return;
+  }
+  const sb = await getSupabase();
+  const { error } = await sb.rpc('member_cancel_meal_off_request', { p_request_id: requestId });
+  if (error) throw error;
+}
+
+// --- DAILY MEAL SELF-SUBMISSION (Member submits today's meals -> Manager approves or modifies) ---
+
+export async function memberSubmitDailyMeal({
+  messId,
+  mealDate,
+  breakfast = 0,
+  lunch = 0,
+  dinner = 0,
+  guestMeal = 0,
+  note = '',
+}) {
+  const today = getTodayDhakaDate();
+  if (!mealDate || mealDate > today) {
+    throw new Error('ভবিষ্যতের তারিখের খাওয়া মিল আগে থেকে জমা দেওয়া যাবে না।');
+  }
+
+  if (demoActive) {
+    const db = ensureDemoDb();
+    const user = getDemoCurrentUser(db);
+    db.meal_submissions = db.meal_submissions || [];
+    const idx = db.meal_submissions.findIndex(
+      (s) => s.mess_id === messId && s.user_id === user.id && s.meal_date === mealDate
+    );
+    const row = {
+      id: idx >= 0 ? db.meal_submissions[idx].id : makeId('msub'),
+      mess_id: messId,
+      user_id: user.id,
+      meal_date: mealDate,
+      month_key: mealDate.slice(0, 7),
+      breakfast: Number(breakfast) || 0,
+      lunch: Number(lunch) || 0,
+      dinner: Number(dinner) || 0,
+      guest_meal: Number(guestMeal) || 0,
+      note: note.trim(),
+      status: 'pending',
+      manager_note: '',
+      created_at: new Date().toISOString(),
+    };
+    if (idx >= 0) db.meal_submissions[idx] = row;
+    else db.meal_submissions.unshift(row);
+    saveDemoDb(db);
+    return row;
+  }
+
+  const sb = await getSupabase();
+  const { data, error } = await sb.rpc('member_submit_daily_meal', {
+    p_mess_id: messId,
+    p_meal_date: mealDate,
+    p_breakfast: Number(breakfast) || 0,
+    p_lunch: Number(lunch) || 0,
+    p_dinner: Number(dinner) || 0,
+    p_guest_meal: Number(guestMeal) || 0,
+    p_note: note.trim(),
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function managerReviewMealSubmission({
+  submissionId,
+  decision = 'approve',
+  breakfast,
+  lunch,
+  dinner,
+  guestMeal,
+  managerNote = '',
+}) {
+  if (demoActive) {
+    const db = ensureDemoDb();
+    db.meal_submissions = db.meal_submissions || [];
+    const sub = db.meal_submissions.find((s) => s.id === submissionId);
+    if (!sub) throw new Error('সাবমিশন পাওয়া যায়নি।');
+    if (decision === 'approve') {
+      const b = Number(breakfast ?? sub.breakfast) || 0;
+      const l = Number(lunch ?? sub.lunch) || 0;
+      const d = Number(dinner ?? sub.dinner) || 0;
+      const g = Number(guestMeal ?? sub.guest_meal) || 0;
+      const changed = b !== sub.breakfast || l !== sub.lunch || d !== sub.dinner || g !== sub.guest_meal;
+      sub.status = changed ? 'modified' : 'approved';
+      sub.approved_breakfast = b;
+      sub.approved_lunch = l;
+      sub.approved_dinner = d;
+      sub.approved_guest = g;
+      sub.manager_note = managerNote.trim();
+      const idx = db.meals.findIndex((m) => m.mess_id === sub.mess_id && m.user_id === sub.user_id && m.meal_date === sub.meal_date);
+      const rec = {
+        id: idx >= 0 ? db.meals[idx].id : makeId('meal'),
+        mess_id: sub.mess_id,
+        user_id: sub.user_id,
+        meal_date: sub.meal_date,
+        month_key: sub.month_key,
+        breakfast: b, lunch: l, dinner: d, guest_meal: g,
+        is_member_off: false, off_breakfast: false, off_lunch: false, off_dinner: false,
+        note: managerNote.trim() || sub.note,
+      };
+      if (idx >= 0) db.meals[idx] = rec;
+      else db.meals.push(rec);
+    } else {
+      sub.status = 'rejected';
+      sub.manager_note = managerNote.trim();
+    }
+    saveDemoDb(db);
+    return sub;
+  }
+
+  const sb = await getSupabase();
+  const { data, error } = await sb.rpc('manager_review_meal_submission', {
+    p_submission_id: submissionId,
+    p_decision: decision,
+    p_breakfast: breakfast !== undefined ? Number(breakfast) : null,
+    p_lunch: lunch !== undefined ? Number(lunch) : null,
+    p_dinner: dinner !== undefined ? Number(dinner) : null,
+    p_guest_meal: guestMeal !== undefined ? Number(guestMeal) : null,
+    p_manager_note: managerNote.trim(),
   });
   if (error) throw error;
   return data;

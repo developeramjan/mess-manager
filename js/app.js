@@ -22,9 +22,14 @@ import {
   getDemoRole,
   isDemoMode,
   managerAddMember,
+  managerReviewMealOffRequest,
+  managerReviewMealSubmission,
   markNotificationsRead,
+  memberCancelMealOffRequest,
   memberReopenMeals,
   memberSetMealOff,
+  memberSubmitDailyMeal,
+  memberSubmitMealOffRequest,
   registerMess,
   requestJoinMess,
   requestJoinMessById,
@@ -364,10 +369,57 @@ function openActionModal(type, extraId = null) {
   const today = getTodayDhakaDate();
   const defaultDate = today.startsWith(state.selectedMonth) ? today : `${state.selectedMonth}-01`;
 
-  if (type === 'meal-off') {
+  if (type === 'submit-my-meal') {
+    const today = getTodayDhakaDate();
+    const myTodaySub = (ws?.mealSubmissions || []).find(
+      (s) => s.user_id === state.profile.id && s.meal_date === today
+    );
+    openModal(
+      '📝 আজকে আমার গৃহীত মিল জমা দিন',
+      `
+      <div class="alert alert-info" style="margin-bottom:14px;">
+        <span>ℹ️</span>
+        <div style="font-size:0.85rem;">
+          আপনি কয়টা মিল খেলেন তা লিখে জমা দিন। ম্যানেজার যাচাই করে অ্যাপ্রুভ (অথবা প্রয়োজনে সংশোধন) করলেই এটি চূড়ান্ত হিসাবে সেভ হবে।
+        </div>
+      </div>
+      <form id="modal-form-submit-my-meal" class="form-grid">
+        <div class="form-group">
+          <label class="form-label">তারিখ *</label>
+          <input class="form-input" type="date" name="mealDate" required max="${today}" value="${today}" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">সকালের মিল</label>
+          <input class="form-input" type="number" step="0.5" min="0" max="20" name="breakfast" value="${myTodaySub ? myTodaySub.breakfast : 0.5}" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">দুপুরের মিল</label>
+          <input class="form-input" type="number" step="0.5" min="0" max="20" name="lunch" value="${myTodaySub ? myTodaySub.lunch : 1}" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">রাতের মিল</label>
+          <input class="form-input" type="number" step="0.5" min="0" max="20" name="dinner" value="${myTodaySub ? myTodaySub.dinner : 1}" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">গেস্ট মিল (যদি থাকে)</label>
+          <input class="form-input" type="number" step="0.5" min="0" max="50" name="guestMeal" value="${myTodaySub ? myTodaySub.guest_meal : 0}" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">মন্তব্য (ঐচ্ছিক)</label>
+          <input class="form-input" name="note" placeholder="যেমন: রাতে গেস্ট ছিল" value="${escapeHtml(myTodaySub?.note || '')}" />
+        </div>
+        <div class="form-group full" style="display:flex;flex-direction:row;justify-content:flex-end;gap:10px;">
+          <button type="button" class="btn btn-secondary" data-close-modal>বাতিল</button>
+          <button type="submit" class="btn btn-primary">📩 অ্যাপ্রুভালের জন্য জমা দিন</button>
+        </div>
+      </form>
+      `
+    );
+  } else if (type === 'meal-off') {
     const today = getTodayDhakaDate();
     const tomorrow = getTomorrowDhakaDate();
     const dayAfterTomorrow = addDays(tomorrow, 1);
+    const defaultResumeDate = addDays(dayAfterTomorrow, 1);
     const myFutureOffs = (ws?.upcomingMealOffs || []).filter(
       (o) => o.user_id === state.profile.id && o.meal_date > today
     );
@@ -375,7 +427,7 @@ function openActionModal(type, extraId = null) {
     const reopenSectionHtml = myFutureOffs.length
       ? `
         <div style="border:1px solid var(--success);border-radius:12px;padding:14px;margin-bottom:16px;background:var(--surface-2);">
-          <div style="font-weight:700;margin-bottom:8px;">✅ আপনার বন্ধ থাকা মিল চালু করুন (${myFutureOffs.length} দিন বন্ধ আছে)</div>
+          <div style="font-weight:700;margin-bottom:8px;">✅ আপনার অ্যাপ্রুভড বন্ধ মিল চালু করুন (${myFutureOffs.length} দিন)</div>
           <form id="modal-form-reopen-meals" class="stack" style="gap:10px;">
             <label style="display:flex;align-items:center;gap:8px;padding:9px 11px;border-radius:8px;background:var(--success-bg);border:1px solid var(--success);cursor:pointer;font-weight:700;font-size:0.9rem;">
               <input type="checkbox" data-reopen-all style="width:17px;height:17px;accent-color:var(--success);" />
@@ -402,38 +454,49 @@ function openActionModal(type, extraId = null) {
       : '';
 
     openModal(
-      '🔕 আমার মিল বন্ধ / চালু করুন',
+      '🔕 মিল বন্ধের অনুরোধ (ম্যানেজার অ্যাপ্রুভালসহ)',
       `
       <div class="alert alert-important" style="margin-bottom:14px;">
         <span>⏰</span>
         <div style="font-size:0.85rem;">
-          চলমান দিন (<strong>${formatDateBn(today)}</strong>)-এর মিল পরিবর্তন করা যাবে না। সামনের ২ দিন (<strong>${formatDateBn(tomorrow)} — ${formatDateBn(dayAfterTomorrow)}</strong>) বা পছন্দের তারিখ বন্ধ করুন; চালু করতে টিক (✓) দিয়ে সেভ দিন।
+          চলমান দিন (<strong>${formatDateBn(today)}</strong>) পরিবর্তন করা যাবে না। কতদিন বন্ধ থাকবে এবং <strong>কোন বেলা থেকে চালু হবে</strong> তা সেট করে পাঠান — ম্যানেজার অ্যাপ্রুভ করলে কার্যকর হবে।
         </div>
       </div>
       ${reopenSectionHtml}
-      <div style="font-weight:700;margin-bottom:8px;">🔕 নতুন তারিখ মিল বন্ধ করুন</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">
         <button type="button" class="btn btn-secondary btn-sm" data-off-days="1" data-target-form="modal-form-meal-off">১ দিন</button>
-        <button type="button" class="btn btn-primary btn-sm" data-off-days="2" data-target-form="modal-form-meal-off">সামনের ২ দিন ✓</button>
+        <button type="button" class="btn btn-primary btn-sm" data-off-days="2" data-target-form="modal-form-meal-off">২ দিন ✓</button>
         <button type="button" class="btn btn-secondary btn-sm" data-off-days="3" data-target-form="modal-form-meal-off">৩ দিন</button>
         <button type="button" class="btn btn-secondary btn-sm" data-off-days="7" data-target-form="modal-form-meal-off">৭ দিন</button>
       </div>
       <form id="modal-form-meal-off" class="form-grid">
         <div class="form-group">
-          <label class="form-label">শুরুর তারিখ (সর্বনিম্ন আগামীকাল) *</label>
+          <label class="form-label">বন্ধ শুরু (সর্বনিম্ন আগামীকাল) *</label>
           <input class="form-input" type="date" name="startDate" required min="${tomorrow}" value="${tomorrow}" />
         </div>
         <div class="form-group">
-          <label class="form-label">শেষ তারিখ (ডিফল্ট ২ দিন) *</label>
+          <label class="form-label">কোন বেলা থেকে বন্ধ? *</label>
+          <select class="form-select" name="startSlot">
+            <option value="breakfast" selected>সকাল থেকে</option>
+            <option value="lunch">দুপুর থেকে</option>
+            <option value="dinner">রাত থেকে</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">বন্ধ শেষ তারিখ *</label>
           <input class="form-input" type="date" name="endDate" required min="${tomorrow}" value="${dayAfterTomorrow}" />
         </div>
+        <div class="form-group">
+          <label class="form-label">পুনরায় চালু হওয়ার তারিখ *</label>
+          <input class="form-input" type="date" name="resumeDate" required min="${tomorrow}" value="${defaultResumeDate}" />
+        </div>
         <div class="form-group full">
-          <span class="form-label">কোন বেলার মিল বন্ধ থাকবে? *</span>
-          <div style="display:flex;gap:16px;flex-wrap:wrap;padding:6px 0;">
-            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-weight:600;"><input type="checkbox" name="offBreakfast" checked /> সকাল</label>
-            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-weight:600;"><input type="checkbox" name="offLunch" checked /> দুপুর</label>
-            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-weight:600;"><input type="checkbox" name="offDinner" checked /> রাত</label>
-          </div>
+          <label class="form-label">কোন বেলা থেকে পুনরায় চালু হবে? *</label>
+          <select class="form-select" name="resumeSlot">
+            <option value="breakfast" selected>সকাল থেকে চালু হবে</option>
+            <option value="lunch">দুপুর থেকে চালু হবে (সকাল বন্ধ থাকবে)</option>
+            <option value="dinner">রাত থেকে চালু হবে (সকাল ও দুপুর বন্ধ)</option>
+          </select>
         </div>
         <div class="form-group full">
           <label class="form-label">কারণ (ঐচ্ছিক)</label>
@@ -441,7 +504,7 @@ function openActionModal(type, extraId = null) {
         </div>
         <div class="form-group full" style="display:flex;flex-direction:row;justify-content:flex-end;gap:10px;">
           <button type="button" class="btn btn-secondary" data-close-modal>বাতিল</button>
-          <button type="submit" class="btn btn-danger">🔕 মিল বন্ধ সেভ করুন</button>
+          <button type="submit" class="btn btn-danger">📩 অনুরোধ পাঠান</button>
         </div>
       </form>
       `
@@ -904,13 +967,19 @@ function wireQuickOffDayButtons(scope) {
       if (!form) return;
       const startIn = form.querySelector('[name="startDate"]');
       const endIn = form.querySelector('[name="endDate"]');
+      const resumeIn = form.querySelector('[name="resumeDate"]');
       const baseStart = startIn?.value && startIn.value >= getTomorrowDhakaDate()
         ? startIn.value
         : getTomorrowDhakaDate();
+      const newEnd = addDays(baseStart, days - 1);
       if (startIn) startIn.value = baseStart;
       if (endIn) {
         endIn.min = baseStart;
-        endIn.value = addDays(baseStart, days - 1);
+        endIn.value = newEnd;
+      }
+      if (resumeIn) {
+        resumeIn.min = newEnd;
+        resumeIn.value = addDays(newEnd, 1);
       }
       scope.querySelectorAll(`[data-off-days][data-target-form="${formId}"]`).forEach((b) => {
         const active = b === btn;
@@ -962,6 +1031,29 @@ function bindModalFormHandlers() {
     b.addEventListener('click', () => closeModal())
   );
 
+  // Modal Submit My Daily Meal
+  document.getElementById('modal-form-submit-my-meal')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      await memberSubmitDailyMeal({
+        messId: state.activeMessId,
+        mealDate: String(fd.get('mealDate')),
+        breakfast: Number(fd.get('breakfast')) || 0,
+        lunch: Number(fd.get('lunch')) || 0,
+        dinner: Number(fd.get('dinner')) || 0,
+        guestMeal: Number(fd.get('guestMeal')) || 0,
+        note: String(fd.get('note') || ''),
+      });
+      closeModal();
+      await loadWorkspace();
+      render();
+      showToast('আপনার আজকের মিল জমা হয়েছে! ম্যানেজার অ্যাপ্রুভ করলেই সিস্টেমে সেভ হবে।', 'success');
+    } catch (err) {
+      showToast(err.message || 'জমা দেওয়া যায়নি।', 'error');
+    }
+  });
+
   // Modal Reopen Meals (tick & save)
   const modalReopenForm = document.getElementById('modal-form-reopen-meals');
   if (modalReopenForm) {
@@ -971,42 +1063,46 @@ function bindModalFormHandlers() {
   // Modal quick duration pills (1, 2, 3, 7 days)
   wireQuickOffDayButtons(modalBodyEl);
 
-  // Modal Meal-Off date sync & submit
+  // Modal Meal-Off Request date sync & submit
   const modalMealOffForm = document.getElementById('modal-form-meal-off');
   if (modalMealOffForm) {
     const sIn = modalMealOffForm.querySelector('[name="startDate"]');
     const eIn = modalMealOffForm.querySelector('[name="endDate"]');
+    const rIn = modalMealOffForm.querySelector('[name="resumeDate"]');
     sIn?.addEventListener('change', () => {
       if (eIn && eIn.value < sIn.value) eIn.value = sIn.value;
       if (eIn) eIn.min = sIn.value;
+      if (rIn && eIn) {
+        rIn.min = eIn.value;
+        if (rIn.value < eIn.value) rIn.value = addDays(eIn.value, 1);
+      }
+    });
+    eIn?.addEventListener('change', () => {
+      if (rIn) {
+        rIn.min = eIn.value;
+        rIn.value = addDays(eIn.value, 1);
+      }
     });
   }
   modalMealOffForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
-    const offB = fd.get('offBreakfast') === 'on';
-    const offL = fd.get('offLunch') === 'on';
-    const offD = fd.get('offDinner') === 'on';
-    if (!offB && !offL && !offD) {
-      showToast('অন্তত একটি বেলা (সকাল/দুপুর/রাত) নির্বাচন করুন।', 'warning');
-      return;
-    }
     try {
-      await memberSetMealOff({
+      await memberSubmitMealOffRequest({
         messId: state.activeMessId,
         startDate: String(fd.get('startDate')),
         endDate: String(fd.get('endDate') || fd.get('startDate')),
-        offBreakfast: offB,
-        offLunch: offL,
-        offDinner: offD,
+        startSlot: String(fd.get('startSlot') || 'breakfast'),
+        resumeDate: String(fd.get('resumeDate') || addDays(String(fd.get('endDate') || fd.get('startDate')), 1)),
+        resumeSlot: String(fd.get('resumeSlot') || 'breakfast'),
         reason: String(fd.get('reason') || ''),
       });
       closeModal();
       await loadWorkspace();
       render();
-      showToast('আপনার মিল বন্ধের তথ্য সফলভাবে সংরক্ষিত হয়েছে ও মেসে নোটিশ পাঠানো হয়েছে!', 'success');
+      showToast('মিল বন্ধের অনুরোধ ম্যানেজারের কাছে পাঠানো হয়েছে! অ্যাপ্রুভ হলেই কার্যকর হবে।', 'success');
     } catch (err) {
-      showToast(err.message || 'মিল বন্ধ করা যায়নি।', 'error');
+      showToast(err.message || 'অনুরোধ পাঠানো যায়নি।', 'error');
     }
   });
 
@@ -1572,64 +1668,153 @@ function bindGlobalEvents() {
     wireReopenForm(inlineReopenForm, false);
   }
 
-  // Inline Member Meal-Off form on Meals > Off tab
+  // Dashboard shortcut to Manager Approval Queue
+  document.getElementById('btn-goto-meal-approvals')?.addEventListener('click', () => {
+    state.activeView = 'meals';
+    state.mealTab = 'approvals';
+    render();
+  });
+
+  // Inline Member Submit Daily Meal form
+  document.getElementById('form-submit-my-meal')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      await memberSubmitDailyMeal({
+        messId: state.activeMessId,
+        mealDate: String(fd.get('mealDate')),
+        breakfast: Number(fd.get('breakfast')) || 0,
+        lunch: Number(fd.get('lunch')) || 0,
+        dinner: Number(fd.get('dinner')) || 0,
+        guestMeal: Number(fd.get('guestMeal')) || 0,
+        note: String(fd.get('note') || ''),
+      });
+      await loadWorkspace();
+      render();
+      showToast('আপনার মিল জমা হয়েছে! ম্যানেজার অ্যাপ্রুভ করলেই সিস্টেমে সেভ হবে।', 'success');
+    } catch (err) {
+      showToast(err.message || 'জমা দেওয়া যায়নি।', 'error');
+    }
+  });
+
+  // Inline Member Meal-Off Request form on Meals > Off tab
   const offStartInput = document.getElementById('off-start-date');
   const offEndInput = document.getElementById('off-end-date');
+  const offResumeInput = document.getElementById('off-resume-date');
   offStartInput?.addEventListener('change', () => {
     if (offEndInput && offEndInput.value < offStartInput.value) {
       offEndInput.value = offStartInput.value;
     }
     if (offEndInput) offEndInput.min = offStartInput.value;
+    if (offResumeInput && offEndInput) {
+      offResumeInput.min = offEndInput.value;
+      if (offResumeInput.value < offEndInput.value) offResumeInput.value = addDays(offEndInput.value, 1);
+    }
+  });
+  offEndInput?.addEventListener('change', () => {
+    if (offResumeInput) {
+      offResumeInput.min = offEndInput.value;
+      offResumeInput.value = addDays(offEndInput.value, 1);
+    }
   });
 
   document.getElementById('form-member-meal-off')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
-    const offB = fd.get('offBreakfast') === 'on';
-    const offL = fd.get('offLunch') === 'on';
-    const offD = fd.get('offDinner') === 'on';
-    if (!offB && !offL && !offD) {
-      showToast('অন্তত একটি বেলা (সকাল/দুপুর/রাত) নির্বাচন করুন।', 'warning');
-      return;
-    }
     try {
-      await memberSetMealOff({
+      await memberSubmitMealOffRequest({
         messId: state.activeMessId,
         startDate: String(fd.get('startDate')),
         endDate: String(fd.get('endDate') || fd.get('startDate')),
-        offBreakfast: offB,
-        offLunch: offL,
-        offDinner: offD,
+        startSlot: String(fd.get('startSlot') || 'breakfast'),
+        resumeDate: String(fd.get('resumeDate') || addDays(String(fd.get('endDate') || fd.get('startDate')), 1)),
+        resumeSlot: String(fd.get('resumeSlot') || 'breakfast'),
         reason: String(fd.get('reason') || ''),
       });
       await loadWorkspace();
       render();
-      showToast('মিল বন্ধ সফলভাবে সংরক্ষিত হয়েছে ও মেসে নোটিশ পাঠানো হয়েছে!', 'success');
+      showToast('মিল বন্ধের অনুরোধ ম্যানেজারের কাছে পাঠানো হয়েছে! অ্যাপ্রুভ হলেই কার্যকর হবে।', 'success');
     } catch (err) {
-      showToast(err.message || 'মিল বন্ধ করা যায়নি।', 'error');
+      showToast(err.message || 'অনুরোধ পাঠানো যায়নি।', 'error');
     }
   });
 
-  // Cancel a future meal-off (re-enable meal before that day starts)
-  document.querySelectorAll('[data-cancel-meal-off]').forEach((btn) => {
+  // Member cancels their own pending Meal-Off Request
+  document.querySelectorAll('[data-cancel-off-req]').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      const targetDate = btn.dataset.cancelMealOff;
-      if (!confirm(`${formatDateBn(targetDate)} তারিখের বন্ধ থাকা মিল পুনরায় চালু করতে চান?`)) return;
+      if (!confirm('এই পেন্ডিং অনুরোধটি বাতিল করতে চান?')) return;
       try {
-        await memberSetMealOff({
-          messId: state.activeMessId,
-          startDate: targetDate,
-          endDate: targetDate,
-          offBreakfast: false,
-          offLunch: false,
-          offDinner: false,
-          reason: '',
+        await memberCancelMealOffRequest(btn.dataset.cancelOffReq);
+        await loadWorkspace();
+        render();
+        showToast('অনুরোধ বাতিল করা হয়েছে।', 'info');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  });
+
+  // Manager approves or rejects a Meal-Off Request
+  document.querySelectorAll('[data-review-off-req]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const approve = btn.dataset.approve === 'true';
+      let note = '';
+      if (!approve) note = prompt('বাতিলের কারণ (ঐচ্ছিক):') || '';
+      try {
+        await managerReviewMealOffRequest(btn.dataset.reviewOffReq, approve, note);
+        await loadWorkspace();
+        render();
+        showToast(approve ? 'মিল বন্ধের অনুরোধ অ্যাপ্রুভ ও কার্যকর হয়েছে!' : 'অনুরোধ বাতিল করা হয়েছে।', 'success');
+      } catch (err) {
+        showToast(err.message || 'অ্যাকশন সম্পন্ন করা যায়নি।', 'error');
+      }
+    });
+  });
+
+  // Manager approves OR modifies & saves a Member's Daily Meal Submission
+  document.querySelectorAll('[data-review-sub-form]').forEach((formEl) => {
+    formEl.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const subId = formEl.dataset.reviewSubForm;
+      const fd = new FormData(formEl);
+      try {
+        const res = await managerReviewMealSubmission({
+          submissionId: subId,
+          decision: 'approve',
+          breakfast: Number(fd.get('breakfast')) || 0,
+          lunch: Number(fd.get('lunch')) || 0,
+          dinner: Number(fd.get('dinner')) || 0,
+          guestMeal: Number(fd.get('guestMeal')) || 0,
+          managerNote: String(fd.get('managerNote') || ''),
         });
         await loadWorkspace();
         render();
-        showToast(`${formatDateBn(targetDate)} তারিখের মিল পুনরায় চালু হয়েছে!`, 'success');
+        showToast(
+          res?.status === 'modified'
+            ? 'মিল সংশোধন করে সিস্টেমে সেভ করা হয়েছে!'
+            : 'সদস্যের মিল অ্যাপ্রুভ ও সিস্টেমে সেভ করা হয়েছে!',
+          'success'
+        );
       } catch (err) {
-        showToast(err.message || 'চালু করা যায়নি।', 'error');
+        showToast(err.message || 'সেভ করা যায়নি।', 'error');
+      }
+    });
+  });
+
+  document.querySelectorAll('[data-reject-sub]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const note = prompt('বাতিলের কারণ লিখুন (ঐচ্ছিক):') || '';
+      try {
+        await managerReviewMealSubmission({
+          submissionId: btn.dataset.rejectSub,
+          decision: 'reject',
+          managerNote: note,
+        });
+        await loadWorkspace();
+        render();
+        showToast('সাবমিশনটি বাতিল করা হয়েছে।', 'info');
+      } catch (err) {
+        showToast(err.message, 'error');
       }
     });
   });
