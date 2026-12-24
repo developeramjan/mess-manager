@@ -907,6 +907,55 @@ export async function memberSetMealOff({
   return data;
 }
 
+export async function memberReopenMeals(messId, dates = []) {
+  const today = getTodayDhakaDate();
+  const cleanDates = [...new Set(dates)].filter((d) => d && d > today).sort();
+  if (!cleanDates.length) {
+    throw new Error('চালু করার জন্য অন্তত একটি আগামী তারিখ টিক দিন (চলমান দিন পরিবর্তন করা যাবে না)।');
+  }
+
+  if (demoActive) {
+    const db = ensureDemoDb();
+    const user = getDemoCurrentUser(db);
+    for (const dt of cleanDates) {
+      const idx = db.meals.findIndex((m) => m.mess_id === messId && m.user_id === user.id && m.meal_date === dt);
+      if (idx >= 0) {
+        const cur = db.meals[idx];
+        cur.is_member_off = false;
+        cur.off_breakfast = false;
+        cur.off_lunch = false;
+        cur.off_dinner = false;
+        cur.off_reason = '';
+        cur.note = '';
+        if (!cur.breakfast && !cur.lunch && !cur.dinner && !cur.guest_meal) {
+          db.meals.splice(idx, 1);
+        }
+      }
+    }
+    db.notifications.unshift({
+      id: makeId('nt'),
+      mess_id: messId,
+      title: 'মিল পুনরায় চালু হয়েছে',
+      message: `${user.full_name} ${cleanDates.length === 1 ? cleanDates[0] : `${cleanDates[0]} থেকে ${cleanDates[cleanDates.length - 1]}`} তারিখের বন্ধ থাকা মিল পুনরায় চালু করেছেন।`,
+      priority: 'normal',
+      is_pinned: false,
+      is_system: true,
+      created_by: user.id,
+      created_at: new Date().toISOString(),
+    });
+    saveDemoDb(db);
+    return { reopened_days: cleanDates.length };
+  }
+
+  const sb = await getSupabase();
+  const { data, error } = await sb.rpc('member_reopen_meals', {
+    p_mess_id: messId,
+    p_dates: cleanDates,
+  });
+  if (error) throw error;
+  return data;
+}
+
 // --- BAZAR ---
 
 export async function addBazarExpense(payload) {

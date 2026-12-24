@@ -23,6 +23,7 @@ import {
   isDemoMode,
   managerAddMember,
   markNotificationsRead,
+  memberReopenMeals,
   memberSetMealOff,
   registerMess,
   requestJoinMess,
@@ -52,6 +53,7 @@ import {
   renderSummaryView,
 } from './components.js';
 import {
+  addDays,
   addMonths,
   copyToClipboard,
   escapeHtml,
@@ -365,14 +367,56 @@ function openActionModal(type, extraId = null) {
   if (type === 'meal-off') {
     const today = getTodayDhakaDate();
     const tomorrow = getTomorrowDhakaDate();
+    const dayAfterTomorrow = addDays(tomorrow, 1);
+    const myFutureOffs = (ws?.upcomingMealOffs || []).filter(
+      (o) => o.user_id === state.profile.id && o.meal_date > today
+    );
+
+    const reopenSectionHtml = myFutureOffs.length
+      ? `
+        <div style="border:1px solid var(--success);border-radius:12px;padding:14px;margin-bottom:16px;background:var(--surface-2);">
+          <div style="font-weight:700;margin-bottom:8px;">✅ আপনার বন্ধ থাকা মিল চালু করুন (${myFutureOffs.length} দিন বন্ধ আছে)</div>
+          <form id="modal-form-reopen-meals" class="stack" style="gap:10px;">
+            <label style="display:flex;align-items:center;gap:8px;padding:9px 11px;border-radius:8px;background:var(--success-bg);border:1px solid var(--success);cursor:pointer;font-weight:700;font-size:0.9rem;">
+              <input type="checkbox" data-reopen-all style="width:17px;height:17px;accent-color:var(--success);" />
+              <span>সব বন্ধ মিল পুনরায় চালু করুন (টিক দিয়ে সেভ দিন)</span>
+            </label>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;">
+              ${myFutureOffs
+                .map(
+                  (o) => `
+                <label style="display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);cursor:pointer;font-size:0.84rem;font-weight:600;">
+                  <input type="checkbox" name="reopenDates" value="${escapeHtml(o.meal_date)}" style="accent-color:var(--success);" />
+                  <span>${formatDateBn(o.meal_date)}</span>
+                </label>
+              `
+                )
+                .join('')}
+            </div>
+            <div>
+              <button type="submit" class="btn btn-success btn-sm">💾 মিল চালু সেভ করুন</button>
+            </div>
+          </form>
+        </div>
+      `
+      : '';
+
     openModal(
-      '🔕 আমার মিল বন্ধ করুন (অন্তত ১ দিন আগে)',
+      '🔕 আমার মিল বন্ধ / চালু করুন',
       `
       <div class="alert alert-important" style="margin-bottom:14px;">
         <span>⏰</span>
         <div style="font-size:0.85rem;">
-          চলমান দিন (<strong>${formatDateBn(today)}</strong>)-এর মিল বন্ধ করা যাবে না। আগামীকাল (<strong>${formatDateBn(tomorrow)}</strong>) বা তার পরের তারিখের জন্য মিল বন্ধ করুন।
+          চলমান দিন (<strong>${formatDateBn(today)}</strong>)-এর মিল পরিবর্তন করা যাবে না। সামনের ২ দিন (<strong>${formatDateBn(tomorrow)} — ${formatDateBn(dayAfterTomorrow)}</strong>) বা পছন্দের তারিখ বন্ধ করুন; চালু করতে টিক (✓) দিয়ে সেভ দিন।
         </div>
+      </div>
+      ${reopenSectionHtml}
+      <div style="font-weight:700;margin-bottom:8px;">🔕 নতুন তারিখ মিল বন্ধ করুন</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">
+        <button type="button" class="btn btn-secondary btn-sm" data-off-days="1" data-target-form="modal-form-meal-off">১ দিন</button>
+        <button type="button" class="btn btn-primary btn-sm" data-off-days="2" data-target-form="modal-form-meal-off">সামনের ২ দিন ✓</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-off-days="3" data-target-form="modal-form-meal-off">৩ দিন</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-off-days="7" data-target-form="modal-form-meal-off">৭ দিন</button>
       </div>
       <form id="modal-form-meal-off" class="form-grid">
         <div class="form-group">
@@ -380,8 +424,8 @@ function openActionModal(type, extraId = null) {
           <input class="form-input" type="date" name="startDate" required min="${tomorrow}" value="${tomorrow}" />
         </div>
         <div class="form-group">
-          <label class="form-label">শেষ তারিখ (১ দিন হলে একই রাখুন)</label>
-          <input class="form-input" type="date" name="endDate" min="${tomorrow}" value="${tomorrow}" />
+          <label class="form-label">শেষ তারিখ (ডিফল্ট ২ দিন) *</label>
+          <input class="form-input" type="date" name="endDate" required min="${tomorrow}" value="${dayAfterTomorrow}" />
         </div>
         <div class="form-group full">
           <span class="form-label">কোন বেলার মিল বন্ধ থাকবে? *</span>
@@ -397,7 +441,7 @@ function openActionModal(type, extraId = null) {
         </div>
         <div class="form-group full" style="display:flex;flex-direction:row;justify-content:flex-end;gap:10px;">
           <button type="button" class="btn btn-secondary" data-close-modal>বাতিল</button>
-          <button type="submit" class="btn btn-danger">🔕 মিল বন্ধ নিশ্চিত করুন</button>
+          <button type="submit" class="btn btn-danger">🔕 মিল বন্ধ সেভ করুন</button>
         </div>
       </form>
       `
@@ -850,10 +894,82 @@ function openActionModal(type, extraId = null) {
   bindModalFormHandlers();
 }
 
+function wireQuickOffDayButtons(scope) {
+  const buttons = scope.querySelectorAll('[data-off-days]');
+  buttons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const days = Math.max(1, Number(btn.dataset.offDays) || 2);
+      const formId = btn.dataset.targetForm;
+      const form = document.getElementById(formId);
+      if (!form) return;
+      const startIn = form.querySelector('[name="startDate"]');
+      const endIn = form.querySelector('[name="endDate"]');
+      const baseStart = startIn?.value && startIn.value >= getTomorrowDhakaDate()
+        ? startIn.value
+        : getTomorrowDhakaDate();
+      if (startIn) startIn.value = baseStart;
+      if (endIn) {
+        endIn.min = baseStart;
+        endIn.value = addDays(baseStart, days - 1);
+      }
+      scope.querySelectorAll(`[data-off-days][data-target-form="${formId}"]`).forEach((b) => {
+        const active = b === btn;
+        b.classList.toggle('btn-primary', active);
+        b.classList.toggle('btn-secondary', !active);
+      });
+    });
+  });
+}
+
+function wireReopenForm(formEl, isModal) {
+  const masterCb = formEl.querySelector('[data-reopen-all]');
+  const itemCbs = () => Array.from(formEl.querySelectorAll('input[name="reopenDates"]'));
+
+  masterCb?.addEventListener('change', () => {
+    itemCbs().forEach((cb) => {
+      cb.checked = masterCb.checked;
+    });
+  });
+
+  formEl.addEventListener('change', (e) => {
+    if (e.target.name === 'reopenDates' && masterCb) {
+      const all = itemCbs();
+      masterCb.checked = all.length > 0 && all.every((cb) => cb.checked);
+    }
+  });
+
+  formEl.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const dates = itemCbs().filter((cb) => cb.checked).map((cb) => cb.value);
+    if (!dates.length) {
+      showToast('চালু করার জন্য অন্তত একটি বক্সে টিক (✓) দিন।', 'warning');
+      return;
+    }
+    try {
+      await memberReopenMeals(state.activeMessId, dates);
+      if (isModal) closeModal();
+      await loadWorkspace();
+      render();
+      showToast(`${dates.length} দিনের মিল পুনরায় চালু সেভ হয়েছে!`, 'success');
+    } catch (err) {
+      showToast(err.message || 'মিল চালু করা যায়নি।', 'error');
+    }
+  });
+}
+
 function bindModalFormHandlers() {
   modalBodyEl.querySelectorAll('[data-close-modal]').forEach((b) =>
     b.addEventListener('click', () => closeModal())
   );
+
+  // Modal Reopen Meals (tick & save)
+  const modalReopenForm = document.getElementById('modal-form-reopen-meals');
+  if (modalReopenForm) {
+    wireReopenForm(modalReopenForm, true);
+  }
+
+  // Modal quick duration pills (1, 2, 3, 7 days)
+  wireQuickOffDayButtons(modalBodyEl);
 
   // Modal Meal-Off date sync & submit
   const modalMealOffForm = document.getElementById('modal-form-meal-off');
@@ -1448,6 +1564,13 @@ function bindGlobalEvents() {
     });
     showToast('স্ট্যান্ডার্ড মিল বসানো হয়েছে (যারা আগে মিল বন্ধ রেখেছেন তাদেরগুলো ০ রাখা হয়েছে) — এখন সেভ করুন।', 'info');
   });
+
+  // Quick duration pills & Reopen Meals form (tick & save)
+  wireQuickOffDayButtons(document);
+  const inlineReopenForm = document.getElementById('form-reopen-meals');
+  if (inlineReopenForm) {
+    wireReopenForm(inlineReopenForm, false);
+  }
 
   // Inline Member Meal-Off form on Meals > Off tab
   const offStartInput = document.getElementById('off-start-date');

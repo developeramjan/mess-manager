@@ -1,6 +1,7 @@
 import { CONFIG, isSupabaseConfigured } from './config.js';
 import { computeDayMealLiveSummary } from './calculations.js';
 import {
+  addDays,
   addMonths,
   escapeHtml,
   formatDateBn,
@@ -1126,15 +1127,57 @@ export function renderMealsView(state) {
     </div>
   `;
 
+  const dayAfterTomorrow = addDays(tomorrow, 1);
+  const myFutureOffs = upcomingOffs.filter((o) => o.user_id === profile.id && o.meal_date > today);
+
   const mealOffTabHtml = `
     <div class="stack">
       <div class="alert alert-important">
         <span style="font-size:1.25rem;">⏰</span>
         <div>
-          <strong>মিল বন্ধ রাখার নিয়ম (অন্তত ১ দিন আগে জানাতে হবে)</strong><br />
-          চলমান দিন (<strong>${formatDateBn(today)}</strong>)-এর মিল কোনো সদস্য নিজে থেকে বন্ধ করতে পারবেন না। আগামীকাল (<strong>${formatDateBn(tomorrow)}</strong>) বা তার পরের যেকোনো তারিখের মিল এখান থেকে বন্ধ বা পুনরায় চালু করা যাবে।
+          <strong>মিল বন্ধ ও চালুর নিয়ম</strong><br />
+          চলমান দিন (<strong>${formatDateBn(today)}</strong>)-এর মিল পরিবর্তন করা যাবে না। সামনের ২ দিন (<strong>${formatDateBn(tomorrow)} — ${formatDateBn(dayAfterTomorrow)}</strong>) বা পছন্দের তারিখের মিল বন্ধ রাখতে পারবেন এবং যখন চালু করতে চাইবেন তখন <strong>টিক (✓) দিয়ে সেভ</strong> দিলেই মিল পুনরায় চালু হয়ে যাবে।
         </div>
       </div>
+
+      ${
+        !isSuperAdmin && myFutureOffs.length
+          ? `
+        <div class="card" style="border-color:var(--success);background:var(--surface);">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">✅ আমার বন্ধ থাকা মিল চালু করুন (${myFutureOffs.length} দিন বন্ধ আছে)</h2>
+              <p class="card-subtitle">মিল চালু করতে নিচের বক্সে টিক (✓) দিয়ে <strong>সেভ করুন</strong> বাটনে ক্লিক করুন।</p>
+            </div>
+          </div>
+          <form id="form-reopen-meals" class="stack" style="gap:12px;">
+            <label style="display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:10px;background:var(--success-bg);border:1px solid var(--success);cursor:pointer;font-weight:700;">
+              <input type="checkbox" data-reopen-all style="width:18px;height:18px;accent-color:var(--success);" />
+              <span>সব বন্ধ থাকা মিল পুনরায় চালু করুন (${myFutureOffs.length} দিন)</span>
+            </label>
+            <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;">
+              ${myFutureOffs
+                .map(
+                  (o) => `
+                <label style="display:flex;align-items:center;gap:8px;padding:9px 12px;border:1px solid var(--border);border-radius:8px;cursor:pointer;background:var(--surface-2);">
+                  <input type="checkbox" name="reopenDates" value="${escapeHtml(o.meal_date)}" style="width:16px;height:16px;accent-color:var(--success);" />
+                  <div>
+                    <div style="font-weight:700;font-size:0.9rem;">${formatDateBn(o.meal_date)} ${o.meal_date === tomorrow ? '<span class="badge badge-primary">আগামীকাল</span>' : ''}</div>
+                    <div class="text-muted" style="font-size:0.78rem;">বন্ধ: ${escapeHtml(formatOffSlots(o))}</div>
+                  </div>
+                </label>
+              `
+                )
+                .join('')}
+            </div>
+            <div>
+              <button type="submit" class="btn btn-success">💾 টিক দেওয়া মিল চালু সেভ করুন</button>
+            </div>
+          </form>
+        </div>
+      `
+          : ''
+      }
 
       ${
         !isSuperAdmin
@@ -1143,8 +1186,15 @@ export function renderMealsView(state) {
           <div class="card-header">
             <div>
               <h2 class="card-title">🔕 আমার মিল বন্ধ করুন</h2>
-              <p class="card-subtitle">এক দিন বা একাধিক দিনের সকাল/দুপুর/রাতের মিল আগে থেকেই বন্ধ করে রাখুন।</p>
+              <p class="card-subtitle">ডিফল্টভাবে সামনের ২ দিন (${formatDateBn(tomorrow)} — ${formatDateBn(dayAfterTomorrow)}) সিলেক্ট করা আছে — চাইলে কম বা বেশি দিনও বেছে নিতে পারবেন।</p>
             </div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
+            <button type="button" class="btn btn-secondary btn-sm" data-off-days="1" data-target-form="form-member-meal-off">১ দিন (আগামীকাল)</button>
+            <button type="button" class="btn btn-primary btn-sm" data-off-days="2" data-target-form="form-member-meal-off">সামনের ২ দিন ✓</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-off-days="3" data-target-form="form-member-meal-off">৩ দিন</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-off-days="5" data-target-form="form-member-meal-off">৫ দিন</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-off-days="7" data-target-form="form-member-meal-off">৭ দিন</button>
           </div>
           <form id="form-member-meal-off" class="form-grid">
             <div class="form-group">
@@ -1152,8 +1202,8 @@ export function renderMealsView(state) {
               <input class="form-input" type="date" id="off-start-date" name="startDate" required min="${tomorrow}" value="${tomorrow}" />
             </div>
             <div class="form-group">
-              <label class="form-label" for="off-end-date">শেষ তারিখ (ঐচ্ছিক — ১ দিন হলে একই রাখুন)</label>
-              <input class="form-input" type="date" id="off-end-date" name="endDate" min="${tomorrow}" value="${tomorrow}" />
+              <label class="form-label" for="off-end-date">শেষ তারিখ (ডিফল্ট ২ দিন) *</label>
+              <input class="form-input" type="date" id="off-end-date" name="endDate" required min="${tomorrow}" value="${dayAfterTomorrow}" />
             </div>
             <div class="form-group full">
               <span class="form-label">কোন বেলার মিল বন্ধ থাকবে? *</span>
@@ -1174,7 +1224,7 @@ export function renderMealsView(state) {
               <input class="form-input" id="off-reason" name="reason" placeholder="যেমন: বাড়ি যাচ্ছি, বাইরে দাওয়াত আছে..." />
             </div>
             <div class="form-group full">
-              <button type="submit" class="btn btn-danger">🔕 মিল বন্ধ নিশ্চিত করুন</button>
+              <button type="submit" class="btn btn-danger">🔕 মিল বন্ধ সেভ করুন</button>
             </div>
           </form>
         </div>
