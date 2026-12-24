@@ -4,9 +4,12 @@ import {
   addBazarExpense,
   addDeposit,
   addFixedExpense,
+  adminFetchAllExitRequests,
   adminFetchAllMesses,
+  adminReviewExitRequest,
   adminReviewMess,
   assignMonthlyManager,
+  cancelExitRequest,
   createNotification,
   deleteBazarExpense,
   deleteDeposit,
@@ -21,11 +24,14 @@ import {
   getDemoRole,
   isDemoMode,
   managerAddMember,
+  managerRequestRemoveMember,
+  managerReviewExitRequest,
   managerReviewMealOffRequest,
   managerReviewMealSubmission,
   markNotificationsRead,
   memberCancelMealOffRequest,
   memberReopenMeals,
+  memberRequestExitOrTransfer,
   memberSubmitDailyMeal,
   memberSubmitMealOffRequest,
   registerMess,
@@ -84,6 +90,7 @@ const state = {
   workspace: null,
   accounting: null,
   adminMesses: [],
+  adminExitRequests: [],
   selectedMonth: getCurrentDhakaMonth(),
   selectedMealDate: getTodayDhakaDate(),
   mealTab: 'daily', // 'daily' | 'submit' | 'off' | 'approvals' | 'matrix'
@@ -230,7 +237,10 @@ async function _doBootstrap() {
     if (state.isSuperAdmin) {
       state.myMesses = [];
       state.forceOnboarding = false;
-      state.adminMesses = await adminFetchAllMesses();
+      [state.adminMesses, state.adminExitRequests] = await Promise.all([
+        adminFetchAllMesses(),
+        adminFetchAllExitRequests(),
+      ]);
       if (state.activeMessId && state.activeView !== 'admin') {
         await loadWorkspace();
       } else {
@@ -873,6 +883,54 @@ function openActionModal(type, extraId = null) {
       '',
       true
     );
+  } else if (type === 'member-exit') {
+    openModal(
+      '🚪 মেস ছাড়ার (এক্সিট) অনুরোধ',
+      `
+      <div class="alert alert-important" style="margin-bottom:14px;">
+        <span>🔒</span>
+        <div style="font-size:0.85rem;">
+          অনুরোধ পাঠানোর পর প্রথমে <strong>বর্তমান ম্যানেজার</strong> অনুমতি দেবেন, এরপর <strong>সুপার অ্যাডমিন</strong> চূড়ান্ত অ্যাপ্রুভ করলেই আপনার এক্সিট সম্পন্ন হবে।
+        </div>
+      </div>
+      <form id="modal-form-member-exit" class="form-grid">
+        <div class="form-group full">
+          <label class="form-label">মেস ছাড়ার কারণ *</label>
+          <textarea class="form-textarea" name="reason" required placeholder="যেমন: পড়াশোনা শেষ, অফিস পরিবর্তন বা নতুন বাসায় যাচ্ছি..."></textarea>
+        </div>
+        <div class="form-group full" style="display:flex;flex-direction:row;justify-content:flex-end;gap:10px;">
+          <button type="button" class="btn btn-secondary" data-close-modal>বাতিল</button>
+          <button type="submit" class="btn btn-danger">📩 এক্সিট অনুরোধ পাঠান</button>
+        </div>
+      </form>
+      `
+    );
+  } else if (type === 'mess-transfer' && extraId) {
+    const targetMess = state.activeMessesDirectory.find((x) => x.id === extraId);
+    const myActiveMess = (state.myMesses || []).find((x) => x.mess.status === 'active' && x.membership.status === 'active');
+    if (!targetMess || !myActiveMess) return;
+    openModal(
+      '🔄 মেস পরিবর্তনের অনুরোধ',
+      `
+      <div class="alert alert-important" style="margin-bottom:14px;">
+        <span>🔒</span>
+        <div style="font-size:0.85rem;">
+          <strong>${escapeHtml(myActiveMess.mess.name)}</strong> → <strong>${escapeHtml(targetMess.name)}</strong><br />
+          বর্তমান ম্যানেজারের অনুমতি ও <strong>সুপার অ্যাডমিনের চূড়ান্ত অ্যাপ্রুভাল</strong> ছাড়া মেস পরিবর্তন হবে না।
+        </div>
+      </div>
+      <form id="modal-form-mess-transfer" data-from-mess="${escapeHtml(myActiveMess.mess.id)}" data-target-mess="${escapeHtml(targetMess.id)}" class="form-grid">
+        <div class="form-group full">
+          <label class="form-label">মেস পরিবর্তনের কারণ *</label>
+          <textarea class="form-textarea" name="reason" required placeholder="কেন মেস পরিবর্তন করতে চান লিখুন..."></textarea>
+        </div>
+        <div class="form-group full" style="display:flex;flex-direction:row;justify-content:flex-end;gap:10px;">
+          <button type="button" class="btn btn-secondary" data-close-modal>বাতিল</button>
+          <button type="submit" class="btn btn-primary">📩 পরিবর্তনের অনুরোধ পাঠান</button>
+        </div>
+      </form>
+      `
+    );
   } else if (type === 'edit-member' && extraId) {
     const m = ws.members.find((x) => x.id === extraId);
     if (!m) return;
@@ -919,13 +977,20 @@ function openActionModal(type, extraId = null) {
           <label class="form-label">রুম / সিট নং</label>
           <input class="form-input" name="room_no" value="${escapeHtml(m.room_no || '')}" placeholder="যেমন: রুম ১০১ (সিট এ)" />
         </div>
-        <div class="form-group">
-          <label class="form-label">সদস্য স্ট্যাটাস</label>
-          <select class="form-select" name="status">
-            <option value="active" ${m.status === 'active' ? 'selected' : ''}>অ্যাক্টিভ সদস্য</option>
-            <option value="left" ${m.status === 'left' ? 'selected' : ''}>মেস ছেড়ে চলে গেছেন</option>
-          </select>
-        </div>
+        ${
+          state.isSuperAdmin || m.status !== 'active'
+            ? `
+          <div class="form-group">
+            <label class="form-label">সদস্য স্ট্যাটাস</label>
+            <select class="form-select" name="status">
+              <option value="active" ${m.status === 'active' ? 'selected' : ''}>অ্যাক্টিভ সদস্য</option>
+              <option value="left" ${m.status === 'left' ? 'selected' : ''}>মেস ছেড়ে চলে গেছেন</option>
+            </select>
+          </div>
+        `
+            : `<input type="hidden" name="status" value="active" />
+               <div class="form-group full"><small class="text-muted">🔒 সক্রিয় সদস্যকে মেস থেকে বাদ দিতে সদস্য তালিকা থেকে 🗑️ অপসারণ অনুরোধ পাঠান (সুপার অ্যাডমিন চূড়ান্ত অ্যাপ্রুভ করবেন)।</small></div>`
+        }
         <div class="form-group full" style="display:flex;flex-direction:row;justify-content:flex-end;gap:10px;">
           <button type="button" class="btn btn-secondary" data-close-modal>বাতিল</button>
           <button type="submit" class="btn btn-primary">💾 আপডেট করুন</button>
@@ -1365,6 +1430,49 @@ function bindModalFormHandlers() {
     });
   }
 
+  // Member Exit Request submit
+  document.getElementById('modal-form-member-exit')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      await memberRequestExitOrTransfer({
+        messId: state.activeMessId,
+        requestType: 'member_exit',
+        reason: String(fd.get('reason') || ''),
+      });
+      closeModal();
+      await loadWorkspace();
+      render();
+      showToast('মেস ছাড়ার অনুরোধ পাঠানো হয়েছে! ম্যানেজার ও সুপার অ্যাডমিন অ্যাপ্রুভ করলেই কার্যকর হবে।', 'success');
+    } catch (err) {
+      showToast(err.message || 'অনুরোধ পাঠানো যায়নি।', 'error');
+    }
+  });
+
+  // Member Mess Transfer Request submit
+  document.getElementById('modal-form-mess-transfer')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fromMess = e.target.dataset.fromMess;
+    const targetMess = e.target.dataset.targetMess;
+    const fd = new FormData(e.target);
+    try {
+      await memberRequestExitOrTransfer({
+        messId: fromMess,
+        requestType: 'mess_transfer',
+        targetMessId: targetMess,
+        reason: String(fd.get('reason') || ''),
+      });
+      closeModal();
+      state.forceOnboarding = false;
+      state.activeView = 'members';
+      await loadWorkspace();
+      render();
+      showToast('মেস পরিবর্তনের অনুরোধ পাঠানো হয়েছে! ম্যানেজার ও সুপার অ্যাডমিন অ্যাপ্রুভ করলেই স্থানান্তর হবে।', 'success');
+    } catch (err) {
+      showToast(err.message || 'অনুরোধ পাঠানো যায়নি।', 'error');
+    }
+  });
+
   // Edit member submit
   document.getElementById('modal-form-edit-member')?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1483,7 +1591,10 @@ function bindGlobalEvents() {
         state.activeMessId = null;
         state.workspace = null;
         state.accounting = null;
-        state.adminMesses = await adminFetchAllMesses();
+        [state.adminMesses, state.adminExitRequests] = await Promise.all([
+          adminFetchAllMesses(),
+          adminFetchAllExitRequests(),
+        ]);
       }
       render();
     });
@@ -1562,6 +1673,96 @@ function bindGlobalEvents() {
   });
   document.querySelectorAll('[data-join-direct]').forEach((btn) => {
     btn.addEventListener('click', () => openActionModal('join-direct', btn.dataset.joinDirect));
+  });
+  document.querySelectorAll('[data-request-transfer]').forEach((btn) => {
+    btn.addEventListener('click', () => openActionModal('mess-transfer', btn.dataset.requestTransfer));
+  });
+  document.getElementById('btn-open-transfer')?.addEventListener('click', async () => {
+    state.forceOnboarding = true;
+    state.onboardingTab = 'browse';
+    try {
+      state.activeMessesDirectory = await fetchActiveMessesDirectory(state.user.id);
+    } catch (err) {
+      console.error(err);
+    }
+    render();
+  });
+
+  // Manager initiates Member Removal Request -> Super Admin Final Approval
+  document.querySelectorAll('[data-request-remove]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const mName = btn.dataset.memberName || 'সদস্য';
+      const reason = prompt(`"${mName}"-কে মেস থেকে অপসারণের কারণ লিখুন (সুপার অ্যাডমিন চূড়ান্ত অ্যাপ্রুভ করবেন):`);
+      if (reason === null) return;
+      try {
+        await managerRequestRemoveMember(btn.dataset.requestRemove, reason);
+        await loadWorkspace();
+        render();
+        showToast('অপসারণের অনুরোধ সুপার অ্যাডমিনের কাছে পাঠানো হয়েছে!', 'success');
+      } catch (err) {
+        showToast(err.message || 'অনুরোধ পাঠানো যায়নি।', 'error');
+      }
+    });
+  });
+
+  // Manager reviews Member Exit / Transfer (Step 1)
+  document.querySelectorAll('[data-review-exit-mgr]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const approve = btn.dataset.approve === 'true';
+      const note = prompt(approve ? 'ম্যানেজার নোট (যেমন: সব বকেয়া পরিশোধিত, ঐচ্ছিক):' : 'বাতিলের কারণ (যেমন: বকেয়া বাকি আছে):');
+      if (note === null) return;
+      try {
+        await managerReviewExitRequest(btn.dataset.reviewExitMgr, approve, note);
+        await loadWorkspace();
+        render();
+        showToast(
+          approve ? 'অনুমতি দেওয়া হয়েছে — এখন সুপার অ্যাডমিনের চূড়ান্ত অ্যাপ্রুভালের অপেক্ষায়!' : 'অনুরোধ বাতিল করা হয়েছে।',
+          'success'
+        );
+      } catch (err) {
+        showToast(err.message || 'সম্পন্ন করা যায়নি।', 'error');
+      }
+    });
+  });
+
+  // Super Admin reviews Removal / Exit / Transfer (Final Step)
+  document.querySelectorAll('[data-review-exit-admin]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const approve = btn.dataset.approve === 'true';
+      let note = '';
+      if (!approve) {
+        const res = prompt('বাতিলের কারণ লিখুন (ঐচ্ছিক):');
+        if (res === null) return;
+        note = res;
+      }
+      try {
+        await adminReviewExitRequest(btn.dataset.reviewExitAdmin, approve, note);
+        [state.adminMesses, state.adminExitRequests] = await Promise.all([
+          adminFetchAllMesses(),
+          adminFetchAllExitRequests(),
+        ]);
+        if (state.activeMessId) await loadWorkspace();
+        render();
+        showToast(approve ? 'চূড়ান্ত অ্যাপ্রুভাল সম্পন্ন ও কার্যকর হয়েছে!' : 'অনুরোধ বাতিল করা হয়েছে।', 'success');
+      } catch (err) {
+        showToast(err.message || 'সম্পন্ন করা যায়নি।', 'error');
+      }
+    });
+  });
+
+  // Cancel own pending Exit / Removal / Transfer Request
+  document.querySelectorAll('[data-cancel-exit-req]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!confirm('এই পেন্ডিং অনুরোধটি বাতিল করতে চান?')) return;
+      try {
+        await cancelExitRequest(btn.dataset.cancelExitReq);
+        await loadWorkspace();
+        render();
+        showToast('অনুরোধ বাতিল করা হয়েছে।', 'info');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
   });
   document.getElementById('btn-edit-profile')?.addEventListener('click', () => {
     closeDrawer();
@@ -2113,7 +2314,10 @@ function bindGlobalEvents() {
 
   // Super Admin Review Mess
   document.getElementById('btn-reload-admin')?.addEventListener('click', async () => {
-    state.adminMesses = await adminFetchAllMesses();
+    [state.adminMesses, state.adminExitRequests] = await Promise.all([
+      adminFetchAllMesses(),
+      adminFetchAllExitRequests(),
+    ]);
     render();
     showToast('তালিকা রিফ্রেশ হয়েছে।', 'info');
   });

@@ -602,6 +602,31 @@ export async function updateMessInfo(messId, updates) {
 
 // --- SUPER ADMIN ---
 
+export async function adminFetchAllExitRequests() {
+  if (demoActive) {
+    const db = ensureDemoDb();
+    const profMap = new Map(db.profiles.map((p) => [p.id, p]));
+    const messMap = new Map(db.messes.map((m) => [m.id, m]));
+    return (db.member_exit_requests || []).map((r) => ({
+      ...r,
+      mess: messMap.get(r.mess_id) || null,
+      target_mess: r.target_mess_id ? messMap.get(r.target_mess_id) || null : null,
+      member_profile: profMap.get(r.user_id) || null,
+    }));
+  }
+
+  const sb = await getSupabase();
+  const { data, error } = await sb
+    .from('member_exit_requests')
+    .select(
+      '*, mess:messes!member_exit_requests_mess_id_fkey(id, name), target_mess:messes!member_exit_requests_target_mess_id_fkey(id, name), member_profile:profiles!member_exit_requests_user_id_fkey(id, full_name, email, phone)'
+    )
+    .order('created_at', { ascending: false })
+    .limit(100);
+  if (error) throw error;
+  return data || [];
+}
+
 export async function adminFetchAllMesses() {
   if (demoActive) {
     const db = ensureDemoDb();
@@ -729,6 +754,11 @@ export async function fetchMessWorkspaceData(messId, monthKey, userId) {
     const mealSubmissions = (db.meal_submissions || [])
       .filter((s) => s.mess_id === messId && (s.month_key === monthKey || s.status === 'pending'))
       .sort((a, b) => b.meal_date.localeCompare(a.meal_date));
+    const messMap = new Map(db.messes.map((ms) => [ms.id, ms]));
+    const exitRequests = (db.member_exit_requests || [])
+      .filter((r) => r.mess_id === messId)
+      .map((r) => ({ ...r, target_mess: r.target_mess_id ? messMap.get(r.target_mess_id) || null : null }))
+      .sort((a, b) => b.created_at.localeCompare(a.created_at));
     const currentManagerId = resolveEffectiveManagerId(monthlyManagers, mess, curMonth, members);
     const selectedMonthManagerId = resolveEffectiveManagerId(monthlyManagers, mess, monthKey, members);
 
@@ -743,6 +773,7 @@ export async function fetchMessWorkspaceData(messId, monthKey, userId) {
       upcomingMealOffs,
       mealOffRequests,
       mealSubmissions,
+      exitRequests,
       bazar,
       deposits,
       fixedExpenses,
@@ -762,6 +793,7 @@ export async function fetchMessWorkspaceData(messId, monthKey, userId) {
     upcomingOffsRes,
     offReqsRes,
     mealSubsRes,
+    exitReqsRes,
     bazarRes,
     depositsRes,
     fixedRes,
@@ -776,6 +808,7 @@ export async function fetchMessWorkspaceData(messId, monthKey, userId) {
     sb.from('meals').select('*').eq('mess_id', messId).eq('is_member_off', true).gte('meal_date', today).order('meal_date', { ascending: true }),
     sb.from('meal_off_requests').select('*').eq('mess_id', messId).order('created_at', { ascending: false }).limit(50),
     sb.from('meal_submissions').select('*').eq('mess_id', messId).or(`month_key.eq.${monthKey},status.eq.pending`).order('meal_date', { ascending: false }).order('created_at', { ascending: false }).limit(120),
+    sb.from('member_exit_requests').select('*, target_mess:messes!member_exit_requests_target_mess_id_fkey(id, name)').eq('mess_id', messId).order('created_at', { ascending: false }).limit(50),
     sb.from('bazar_expenses').select('*').eq('mess_id', messId).eq('month_key', monthKey).order('expense_date', { ascending: false }).order('created_at', { ascending: false }),
     sb.from('deposits').select('*').eq('mess_id', messId).eq('month_key', monthKey).order('deposit_date', { ascending: false }).order('created_at', { ascending: false }),
     sb.from('fixed_expenses').select('*').eq('mess_id', messId).eq('month_key', monthKey).order('expense_date', { ascending: false }).order('created_at', { ascending: false }),
@@ -783,7 +816,7 @@ export async function fetchMessWorkspaceData(messId, monthKey, userId) {
     sb.from('notification_reads').select('notification_id').eq('user_id', userId),
   ]);
 
-  const firstErr = [messRes, membersRes, managersRes, mealsRes, liveMealsRes, upcomingOffsRes, offReqsRes, mealSubsRes, bazarRes, depositsRes, fixedRes, noticesRes, readsRes].find((r) => r.error)?.error;
+  const firstErr = [messRes, membersRes, managersRes, mealsRes, liveMealsRes, upcomingOffsRes, offReqsRes, mealSubsRes, exitReqsRes, bazarRes, depositsRes, fixedRes, noticesRes, readsRes].find((r) => r.error)?.error;
   if (firstErr) throw firstErr;
 
   const readSet = new Set((readsRes.data || []).map((r) => r.notification_id));
@@ -808,6 +841,7 @@ export async function fetchMessWorkspaceData(messId, monthKey, userId) {
     upcomingMealOffs: upcomingOffsRes.data || [],
     mealOffRequests: offReqsRes.data || [],
     mealSubmissions: mealSubsRes.data || [],
+    exitRequests: exitReqsRes.data || [],
     bazar: bazarRes.data || [],
     deposits: depositsRes.data || [],
     fixedExpenses: fixedRes.data || [],
@@ -1362,6 +1396,148 @@ export async function updateMessMember(memberRowId, updates) {
     p_home_district: updates.home_district ?? null,
     p_emergency_contact: updates.emergency_contact ?? null,
   });
+  if (error) throw error;
+}
+
+// --- MEMBER REMOVAL / EXIT / MESS TRANSFER APPROVAL FLOWS ---
+
+export async function managerRequestRemoveMember(memberRowId, reason = '') {
+  if (demoActive) {
+    const db = ensureDemoDb();
+    const curUser = getDemoCurrentUser(db);
+    const m = db.mess_members.find((x) => x.id === memberRowId);
+    if (!m) throw new Error('সদস্য পাওয়া যায়নি।');
+    db.member_exit_requests = db.member_exit_requests || [];
+    const req = {
+      id: makeId('exr'),
+      mess_id: m.mess_id,
+      member_row_id: m.id,
+      user_id: m.user_id,
+      request_type: 'manager_remove',
+      target_mess_id: null,
+      reason: reason.trim(),
+      status: 'pending_admin',
+      requested_by: curUser.id,
+      manager_note: '',
+      admin_note: '',
+      created_at: new Date().toISOString(),
+    };
+    db.member_exit_requests.unshift(req);
+    saveDemoDb(db);
+    return req;
+  }
+  const sb = await getSupabase();
+  const { data, error } = await sb.rpc('manager_request_remove_member', {
+    p_member_row_id: memberRowId,
+    p_reason: reason.trim(),
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function memberRequestExitOrTransfer({ messId, requestType, targetMessId = null, reason = '' }) {
+  if (demoActive) {
+    const db = ensureDemoDb();
+    const curUser = getDemoCurrentUser(db);
+    const m = db.mess_members.find((x) => x.mess_id === messId && x.user_id === curUser.id && x.status === 'active');
+    if (!m) throw new Error('আপনি এই মেসের সক্রিয় সদস্য নন।');
+    db.member_exit_requests = db.member_exit_requests || [];
+    const req = {
+      id: makeId('exr'),
+      mess_id: messId,
+      member_row_id: m.id,
+      user_id: curUser.id,
+      request_type: requestType,
+      target_mess_id: requestType === 'mess_transfer' ? targetMessId : null,
+      reason: reason.trim(),
+      status: 'pending_manager',
+      requested_by: curUser.id,
+      manager_note: '',
+      admin_note: '',
+      created_at: new Date().toISOString(),
+    };
+    db.member_exit_requests.unshift(req);
+    saveDemoDb(db);
+    return req;
+  }
+  const sb = await getSupabase();
+  const { data, error } = await sb.rpc('member_request_exit_or_transfer', {
+    p_mess_id: messId,
+    p_request_type: requestType,
+    p_target_mess_id: requestType === 'mess_transfer' ? targetMessId : null,
+    p_reason: reason.trim(),
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function managerReviewExitRequest(requestId, approve, note = '') {
+  if (demoActive) {
+    const db = ensureDemoDb();
+    const req = (db.member_exit_requests || []).find((r) => r.id === requestId);
+    if (!req) throw new Error('অনুরোধটি পাওয়া যায়নি।');
+    req.status = approve ? 'pending_admin' : 'rejected';
+    req.manager_note = note.trim();
+    saveDemoDb(db);
+    return req;
+  }
+  const sb = await getSupabase();
+  const { data, error } = await sb.rpc('manager_review_exit_request', {
+    p_request_id: requestId,
+    p_approve: Boolean(approve),
+    p_note: note.trim(),
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function adminReviewExitRequest(requestId, approve, note = '') {
+  if (demoActive) {
+    const db = ensureDemoDb();
+    const req = (db.member_exit_requests || []).find((r) => r.id === requestId);
+    if (!req) throw new Error('অনুরোধটি পাওয়া যায়নি।');
+    if (approve) {
+      const m = db.mess_members.find((x) => x.id === req.member_row_id);
+      if (m) m.status = 'left';
+      if (req.request_type === 'mess_transfer' && req.target_mess_id) {
+        db.mess_members.push({
+          id: makeId('dm'),
+          mess_id: req.target_mess_id,
+          user_id: req.user_id,
+          status: 'pending',
+          room_no: '',
+          seat_rent: 0,
+          joined_at: new Date().toISOString(),
+        });
+      }
+      req.status = 'approved';
+    } else {
+      req.status = 'rejected';
+    }
+    req.admin_note = note.trim();
+    saveDemoDb(db);
+    return req;
+  }
+  const sb = await getSupabase();
+  const { data, error } = await sb.rpc('admin_review_exit_request', {
+    p_request_id: requestId,
+    p_approve: Boolean(approve),
+    p_note: note.trim(),
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function cancelExitRequest(requestId) {
+  if (demoActive) {
+    const db = ensureDemoDb();
+    const req = (db.member_exit_requests || []).find((r) => r.id === requestId);
+    if (req) req.status = 'cancelled';
+    saveDemoDb(db);
+    return;
+  }
+  const sb = await getSupabase();
+  const { error } = await sb.rpc('cancel_exit_request', { p_request_id: requestId });
   if (error) throw error;
 }
 

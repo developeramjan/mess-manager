@@ -163,6 +163,10 @@ export function renderOnboardingScreen(state) {
     })
     .join('');
 
+  const myActiveMess = (myMesses || []).find(
+    (x) => x.mess.status === 'active' && x.membership.status === 'active'
+  );
+
   // Filter Active Messes Directory
   const q = dirSearch.trim().toLowerCase();
   const filteredDir = activeMessesDirectory.filter((m) => {
@@ -181,10 +185,23 @@ export function renderOnboardingScreen(state) {
       <div class="card-header">
         <div>
           <h2 class="card-title">🏘️ চলমান অ্যাক্টিভ মেসসমূহ (${activeMessesDirectory.length} টি)</h2>
-          <p class="card-subtitle">আপনার পছন্দের মেসের ঠিকানা, ম্যানেজার ও খালি সিট দেখে সরাসরি যোগদানের অনুরোধ পাঠান।</p>
+          <p class="card-subtitle">আপনার পছন্দের মেসের ঠিকানা, ম্যানেজার ও খালি সিট দেখে সরাসরি যোগদান বা মেস পরিবর্তনের অনুরোধ পাঠান।</p>
         </div>
         <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-directory">🔄 রিফ্রেশ</button>
       </div>
+
+      ${
+        myActiveMess
+          ? `
+        <div class="alert alert-important" style="margin-bottom:14px;">
+          <span>🔒</span>
+          <div style="font-size:0.86rem;">
+            আপনি বর্তমানে <strong>${escapeHtml(myActiveMess.mess.name)}</strong>-এর সক্রিয় সদস্য। অন্য মেসে যেতে চাইলে বর্তমান ম্যানেজার ও <strong>সুপার অ্যাডমিনের অনুমতি</strong> ছাড়া পরিবর্তন হবে না — নিচের পছন্দের মেস থেকে <strong>মেস পরিবর্তনের অনুরোধ</strong> পাঠান।
+          </div>
+        </div>
+      `
+          : ''
+      }
 
       <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:16px;">
         <input
@@ -216,6 +233,8 @@ export function renderOnboardingScreen(state) {
                 actionBtn = `<button type="button" class="btn btn-secondary btn-sm" style="width:100%;" disabled>⏳ আপনার অনুরোধ পেন্ডিং আছে</button>`;
               } else if (isFull) {
                 actionBtn = `<button type="button" class="btn btn-secondary btn-sm" style="width:100%;" disabled>🚫 সিট পূর্ণ — যুক্ত হওয়া যাবে না</button>`;
+              } else if (myActiveMess) {
+                actionBtn = `<button type="button" class="btn btn-secondary btn-sm" style="width:100%;" data-request-transfer="${escapeHtml(m.id)}">🔄 এই মেসে পরিবর্তনের অনুরোধ (${m.available_seats} সিট খালি)</button>`;
               } else {
                 actionBtn = `<button type="button" class="btn btn-primary btn-sm" style="width:100%;" data-join-direct="${escapeHtml(m.id)}">🤝 এই মেসে যোগ দিন (${m.available_seats} টি সিট খালি)</button>`;
               }
@@ -442,11 +461,17 @@ export function renderAppShell(state, contentHtml) {
   );
   const canManage = canManageMess(state);
   const unreadCount = (workspace?.notifications || []).filter((n) => !n.isRead).length;
-  const pendingMembersCount = (workspace?.members || []).filter((m) => m.status === 'pending').length;
+  const pendingMembersCount =
+    (workspace?.members || []).filter((m) => m.status === 'pending').length +
+    (workspace?.exitRequests || []).filter((r) => r.status === 'pending_manager').length;
   const pendingMealApprovalsCount =
     (workspace?.mealOffRequests || []).filter((r) => r.status === 'pending').length +
     (workspace?.mealSubmissions || []).filter((s) => s.status === 'pending').length;
   const manageTotalBadge = unreadCount + (canManage ? pendingMembersCount : 0);
+  const adminTotalBadge = isSuperAdmin
+    ? (state.adminMesses || []).filter((m) => m.status === 'pending').length +
+      (state.adminExitRequests || []).filter((r) => r.status === 'pending_admin').length
+    : 0;
 
   const curMonth = getCurrentDhakaMonth();
   const monthOptions = getMonthOptions(curMonth);
@@ -570,6 +595,7 @@ export function renderAppShell(state, contentHtml) {
       <button type="button" class="nav-item ${activeView === 'admin' ? 'active' : ''}" data-nav="admin" style="margin-bottom:4px;">
         <span>🛡️</span>
         <span>মেস অ্যাপ্রুভাল প্যানেল</span>
+        ${adminTotalBadge > 0 ? `<span class="nav-badge">${adminTotalBadge}</span>` : ''}
       </button>
     `
     : '';
@@ -2344,19 +2370,53 @@ export function renderSummaryView(state) {
 }
 
 // ============================================================================
-// 10. VIEW: MEMBERS & MESS INFO
+// 10. VIEW: MEMBERS, REMOVAL REQUESTS & EXIT/TRANSFER GOVERNANCE
 // ============================================================================
+function renderExitTypeLabel(req) {
+  if (req.request_type === 'manager_remove') return { label: '🗑️ ম্যানেজার কর্তৃক অপসারণ', cls: 'badge-danger' };
+  if (req.request_type === 'mess_transfer') {
+    const tName = req.target_mess?.name ? ` → ${req.target_mess.name}` : '';
+    return { label: `🔄 মেস পরিবর্তন${tName}`, cls: 'badge-info' };
+  }
+  return { label: '🚪 মেস থেকে এক্সিট', cls: 'badge-warning' };
+}
+
+function renderExitStatusLabel(status) {
+  const map = {
+    pending_manager: { label: '⏳ ধাপ ১/২: ম্যানেজার অনুমতি পেন্ডিং', cls: 'badge-warning' },
+    pending_admin: { label: '⏳ ধাপ ২/২: সুপার অ্যাডমিন অ্যাপ্রুভাল পেন্ডিং', cls: 'badge-danger' },
+    approved: { label: '✅ চূড়ান্ত অনুমোদিত', cls: 'badge-success' },
+    rejected: { label: '❌ বাতিল', cls: 'badge-muted' },
+    cancelled: { label: 'বাতিল করা হয়েছে', cls: 'badge-muted' },
+  };
+  return map[status] || { label: status, cls: 'badge-muted' };
+}
+
 export function renderMembersView(state) {
-  const { workspace, accounting } = state;
+  const { workspace, accounting, profile, isSuperAdmin } = state;
   const mess = workspace.mess;
   const isCurrentManager = canManageMess(state);
+  const isRealManager = !isSuperAdmin && workspace.currentManagerId === profile.id;
   const activeMembers = workspace.members.filter((m) => m.status === 'active');
   const pendingMembers = workspace.members.filter((m) => m.status === 'pending');
   const leftMembers = workspace.members.filter((m) => m.status === 'left');
+  const memberMap = new Map(workspace.members.map((m) => [m.user_id, m]));
   const availableSeats = Math.max((mess.total_seats || 0) - activeMembers.length, 0);
   const seatPct = Math.min(100, Math.round((activeMembers.length / Math.max(mess.total_seats || 1, 1)) * 100));
   const totalHouseRent = Number(mess.total_house_rent) || 0;
   const autoRentEach = totalHouseRent > 0 && activeMembers.length > 0 ? totalHouseRent / activeMembers.length : 0;
+
+  const exitRequests = workspace.exitRequests || [];
+  const openExitByMemberRow = new Map(
+    exitRequests
+      .filter((r) => r.status === 'pending_manager' || r.status === 'pending_admin')
+      .map((r) => [r.member_row_id, r])
+  );
+  const pendingManagerExits = exitRequests.filter((r) => r.status === 'pending_manager');
+  const pendingAdminExits = exitRequests.filter((r) => r.status === 'pending_admin');
+  const myOpenExit = exitRequests.find(
+    (r) => r.user_id === profile.id && (r.status === 'pending_manager' || r.status === 'pending_admin')
+  );
 
   return `
     <div class="stack">
@@ -2444,6 +2504,89 @@ export function renderMembersView(state) {
           : ''
       }
 
+      <!-- Pending Member Exit / Mess Transfer Requests (Manager Step 1 Approval) -->
+      ${
+        isRealManager && pendingManagerExits.length
+          ? `
+        <div class="card" style="border-color:var(--danger);">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">🚪 পেন্ডিং এক্সিট / মেস পরিবর্তন অনুরোধ — ম্যানেজার অনুমতি (${pendingManagerExits.length})</h2>
+              <p class="card-subtitle">আপনি অনুমতি দিলে অনুরোধটি চূড়ান্ত অ্যাপ্রুভালের জন্য সুপার অ্যাডমিনের কাছে যাবে।</p>
+            </div>
+          </div>
+          <div class="stack" style="gap:10px;">
+            ${pendingManagerExits
+              .map((r) => {
+                const mem = memberMap.get(r.user_id);
+                const tMeta = renderExitTypeLabel(r);
+                return `
+                  <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding:12px;background:var(--surface-2);border-radius:10px;border:1px solid var(--border);">
+                    <div>
+                      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                        <strong>${escapeHtml(mem?.profile?.full_name || 'সদস্য')}</strong>
+                        <span class="badge ${tMeta.cls}">${escapeHtml(tMeta.label)}</span>
+                      </div>
+                      ${r.reason ? `<div class="text-muted" style="font-size:0.83rem;margin-top:3px;">কারণ: ${escapeHtml(r.reason)}</div>` : ''}
+                    </div>
+                    <div style="display:flex;gap:8px;">
+                      <button type="button" class="btn btn-success btn-sm" data-review-exit-mgr="${escapeHtml(r.id)}" data-approve="true">✓ অনুমতি দিন (অ্যাডমিনে পাঠান)</button>
+                      <button type="button" class="btn btn-danger btn-sm" data-review-exit-mgr="${escapeHtml(r.id)}" data-approve="false">✕ বাতিল</button>
+                    </div>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+        </div>
+      `
+          : ''
+      }
+
+      <!-- Requests Waiting for Super Admin Final Approval -->
+      ${
+        isCurrentManager && pendingAdminExits.length
+          ? `
+        <div class="card" style="border-color:var(--info);">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">⏳ সুপার অ্যাডমিনের চূড়ান্ত অ্যাপ্রুভালের অপেক্ষায় (${pendingAdminExits.length})</h2>
+              <p class="card-subtitle">সুপার অ্যাডমিন চূড়ান্ত অ্যাপ্রুভ না করা পর্যন্ত সদস্যরা সক্রিয় অবস্থাতেই থাকবেন।</p>
+            </div>
+          </div>
+          <div class="stack" style="gap:8px;">
+            ${pendingAdminExits
+              .map((r) => {
+                const mem = memberMap.get(r.user_id);
+                const tMeta = renderExitTypeLabel(r);
+                return `
+                  <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;background:var(--surface-2);border-radius:10px;border:1px solid var(--border);">
+                    <div>
+                      <strong>${escapeHtml(mem?.profile?.full_name || 'সদস্য')}</strong>
+                      <span class="badge ${tMeta.cls}" style="margin-left:6px;">${escapeHtml(tMeta.label)}</span>
+                      ${r.reason ? `<div class="text-muted" style="font-size:0.8rem;margin-top:2px;">কারণ: ${escapeHtml(r.reason)}</div>` : ''}
+                    </div>
+                    <div style="display:flex;gap:8px;align-items:center;">
+                      ${
+                        isSuperAdmin
+                          ? `
+                        <button type="button" class="btn btn-success btn-sm" data-review-exit-admin="${escapeHtml(r.id)}" data-approve="true">✅ চূড়ান্ত অ্যাপ্রুভ</button>
+                        <button type="button" class="btn btn-danger btn-sm" data-review-exit-admin="${escapeHtml(r.id)}" data-approve="false">✕ বাতিল</button>
+                      `
+                          : `<span class="badge badge-danger">⏳ সুপার অ্যাডমিন পেন্ডিং</span>
+                             ${r.requested_by === profile.id ? `<button type="button" class="btn btn-ghost btn-sm" data-cancel-exit-req="${escapeHtml(r.id)}">বাতিল</button>` : ''}`
+                      }
+                    </div>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+        </div>
+      `
+          : ''
+      }
+
       <!-- Active Members Directory (Transparent to Everyone!) -->
       <div class="card">
         <div class="card-header">
@@ -2512,7 +2655,18 @@ export function renderMembersView(state) {
                       </td>
                       ${
                         isCurrentManager
-                          ? `<td class="center"><button type="button" class="btn btn-secondary btn-sm" data-edit-member="${escapeHtml(m.id)}">✏️ এডিট</button></td>`
+                          ? `<td class="center">
+                              <div style="display:flex;gap:6px;justify-content:center;flex-wrap:wrap;">
+                                <button type="button" class="btn btn-secondary btn-sm" data-edit-member="${escapeHtml(m.id)}">✏️ এডিট</button>
+                                ${
+                                  !isMgr && !isSuperAdmin
+                                    ? openExitByMemberRow.has(m.id)
+                                      ? `<span class="badge badge-warning">⏳ পেন্ডিং</span>`
+                                      : `<button type="button" class="btn btn-ghost btn-sm text-danger" data-request-remove="${escapeHtml(m.id)}" data-member-name="${escapeHtml(m.profile?.full_name || 'সদস্য')}" title="সদস্য অপসারণের অনুরোধ (সুপার অ্যাডমিন অ্যাপ্রুভাল)">🗑️</button>`
+                                    : ''
+                                }
+                              </div>
+                            </td>`
                           : ''
                       }
                     </tr>
@@ -2524,10 +2678,47 @@ export function renderMembersView(state) {
         </div>
         ${
           isCurrentManager
-            ? `<p class="text-muted" style="margin:12px 0 0;font-size:0.82rem;">💡 টিপস: ম্যানুয়াল সদস্য যোগ করার সময় তার Gmail দিলে, সে পরে Google দিয়ে লগইন করলেই অটোমেটিক তার সব মিল ও হিসাবের সাথে যুক্ত হয়ে যাবে।</p>`
+            ? `<p class="text-muted" style="margin:12px 0 0;font-size:0.82rem;">💡 টিপস: সদস্য অপসারণ (🗑️) করলে তা সুপার অ্যাডমিনের চূড়ান্ত অ্যাপ্রুভালের জন্য পেন্ডিং থাকবে। আর ম্যানুয়াল সদস্যের Gmail দিলে সে Google লগইন করলেই অটো যুক্ত হয়ে যাবে।</p>`
             : ''
         }
       </div>
+
+      <!-- Member Self Exit / Mess Transfer Section (Requires BOTH Manager + Super Admin Approval) -->
+      ${
+        !isSuperAdmin && !isRealManager
+          ? `
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">🚪 মেস ছাড়া (এক্সিট) বা মেস পরিবর্তন</h3>
+              <p class="card-subtitle">মেস ছাড়তে বা অন্য মেসে পরিবর্তন করতে হলে বর্তমান ম্যানেজার এবং সুপার অ্যাডমিন — দুজনেরই অনুমতি লাগবে। অনুমতির আগ পর্যন্ত অনুরোধ পেন্ডিং থাকবে।</p>
+            </div>
+          </div>
+          ${
+            myOpenExit
+              ? `
+            <div class="alert alert-important" style="justify-content:space-between;align-items:center;flex-wrap:wrap;">
+              <div>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <span class="badge ${renderExitTypeLabel(myOpenExit).cls}">${escapeHtml(renderExitTypeLabel(myOpenExit).label)}</span>
+                  <span class="badge ${renderExitStatusLabel(myOpenExit.status).cls}">${renderExitStatusLabel(myOpenExit.status).label}</span>
+                </div>
+                ${myOpenExit.reason ? `<div class="text-muted" style="font-size:0.84rem;margin-top:4px;">আপনার কারণ: ${escapeHtml(myOpenExit.reason)}</div>` : ''}
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" data-cancel-exit-req="${escapeHtml(myOpenExit.id)}">অনুরোধ বাতিল করুন</button>
+            </div>
+          `
+              : `
+            <div style="display:flex;gap:10px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-secondary btn-sm text-danger" data-open-modal="member-exit">🚪 মেস ছাড়ার (এক্সিট) অনুরোধ পাঠান</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-open-transfer">🔄 অন্য মেসে পরিবর্তনের অনুরোধ</button>
+            </div>
+          `
+          }
+        </div>
+      `
+          : ''
+      }
 
       ${
         isCurrentManager && leftMembers.length
@@ -2923,13 +3114,21 @@ export function renderAdminView(state) {
   const list = state.adminMesses || [];
   const pending = list.filter((m) => m.status === 'pending');
   const others = list.filter((m) => m.status !== 'pending');
+  const exitList = state.adminExitRequests || [];
+  const pendingAdminExits = exitList.filter((r) => r.status === 'pending_admin');
+  const waitingManagerExits = exitList.filter((r) => r.status === 'pending_manager');
 
   return `
     <div class="stack">
       <div class="kpi-grid">
         <div class="kpi-card">
-          <span class="kpi-label">অ্যাপ্রুভালের অপেক্ষায় <span>⏳</span></span>
+          <span class="kpi-label">মেস অ্যাপ্রুভাল পেন্ডিং <span>⏳</span></span>
           <span class="kpi-value text-warning">${pending.length} টি</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">সদস্য অপসারণ/এক্সিট/পরিবর্তন <span>🛂</span></span>
+          <span class="kpi-value text-danger">${pendingAdminExits.length} টি</span>
+          <span class="kpi-sub">চূড়ান্ত অ্যাপ্রুভালের অপেক্ষায়</span>
         </div>
         <div class="kpi-card">
           <span class="kpi-label">সক্রিয় মেস <span>✅</span></span>
@@ -2939,6 +3138,56 @@ export function renderAdminView(state) {
           <span class="kpi-label">মোট নিবন্ধিত মেস <span>🏠</span></span>
           <span class="kpi-value">${list.length} টি</span>
         </div>
+      </div>
+
+      <!-- FINAL APPROVAL QUEUE: Member Removal, Exit & Mess Transfer -->
+      <div class="card" style="${pendingAdminExits.length ? 'border-color:var(--danger);' : ''}">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">🛂 চূড়ান্ত অ্যাপ্রুভাল: সদস্য অপসারণ, এক্সিট ও মেস পরিবর্তন (${pendingAdminExits.length})</h2>
+            <p class="card-subtitle">ম্যানেজার কর্তৃক সদস্য অপসারণ, সদস্যের এক্সিট বা মেস পরিবর্তন — সুপার অ্যাডমিনের চূড়ান্ত অ্যাপ্রুভাল ছাড়া কার্যকর হবে না।</p>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-reload-admin">🔄 রিফ্রেশ</button>
+        </div>
+        ${
+          pendingAdminExits.length
+            ? `
+          <div class="stack" style="gap:10px;">
+            ${pendingAdminExits
+              .map((r) => {
+                const tMeta = renderExitTypeLabel(r);
+                return `
+                  <div style="border:1px solid var(--border);border-radius:12px;padding:14px;background:var(--surface-2);display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:center;">
+                    <div style="flex:1;min-width:240px;">
+                      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                        <strong>${escapeHtml(r.member_profile?.full_name || 'সদস্য')}</strong>
+                        <span class="badge ${tMeta.cls}">${escapeHtml(tMeta.label)}</span>
+                      </div>
+                      <div class="text-muted" style="font-size:0.84rem;margin-top:4px;">
+                        বর্তমান মেস: <strong>${escapeHtml(r.mess?.name || '—')}</strong>
+                        ${r.target_mess?.name ? ` → নতুন মেস: <strong>${escapeHtml(r.target_mess.name)}</strong>` : ''}
+                        • ${formatDateTimeBn(r.created_at)}
+                      </div>
+                      ${r.reason ? `<div style="font-size:0.84rem;margin-top:3px;">কারণ: ${escapeHtml(r.reason)}</div>` : ''}
+                      ${r.manager_note ? `<div class="text-muted" style="font-size:0.82rem;margin-top:2px;">ম্যানেজার নোট: ${escapeHtml(r.manager_note)}</div>` : ''}
+                    </div>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                      <button type="button" class="btn btn-success btn-sm" data-review-exit-admin="${escapeHtml(r.id)}" data-approve="true">✅ চূড়ান্ত অ্যাপ্রুভ করুন</button>
+                      <button type="button" class="btn btn-danger btn-sm" data-review-exit-admin="${escapeHtml(r.id)}" data-approve="false">✕ বাতিল করুন</button>
+                    </div>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+        `
+            : `<div class="empty-state" style="padding:20px;">কোনো চূড়ান্ত অপসারণ/এক্সিট/মেস পরিবর্তন অনুরোধ পেন্ডিং নেই 🎉</div>`
+        }
+        ${
+          waitingManagerExits.length
+            ? `<p class="text-muted" style="margin:12px 0 0;font-size:0.82rem;">ℹ️ আরও ${waitingManagerExits.length} টি এক্সিট/পরিবর্তন অনুরোধ বর্তমানে সংশ্লিষ্ট মেস ম্যানেজারের প্রাথমিক অনুমতির অপেক্ষায় আছে।</p>`
+            : ''
+        }
       </div>
 
       <!-- Pending Approvals -->
