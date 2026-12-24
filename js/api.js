@@ -208,6 +208,7 @@ function buildInitialDemoDb() {
       {
         id: 'nt-1',
         mess_id: mess1.id,
+        category: 'money',
         title: 'জরুরি: আগামী ২৫ তারিখের মধ্যে বকেয়া টাকা পরিশোধ করুন',
         message: 'সকল সদস্যকে অনুরোধ করা যাচ্ছে আগামী ২৫ তারিখের মধ্যে মিল ও ইউটিলিটি বিলের বকেয়া টাকা পরিশোধ করে হিসাব ক্লোজ করতে সাহায্য করবেন।',
         priority: 'urgent',
@@ -219,6 +220,7 @@ function buildInitialDemoDb() {
       {
         id: 'nt-2',
         mess_id: mess1.id,
+        category: 'general',
         title: `ম্যানেজার নির্ধারণ (${nextMonth})`,
         message: `তানভীর আহমেদ-কে ${nextMonth} মাসের ম্যানেজার হিসেবে নির্ধারণ করেছেন রফিকুল ইসলাম।`,
         priority: 'important',
@@ -230,13 +232,38 @@ function buildInitialDemoDb() {
       {
         id: 'nt-3',
         mess_id: mess1.id,
+        category: 'meals',
         title: 'মিল বন্ধ রাখার নিয়ম',
-        message: 'দুপুরের মিল বন্ধ রাখতে সকাল ৮টার আগে এবং রাতের মিল বন্ধ রাখতে বিকাল ৪টার আগে ম্যানেজারকে জানাতে হবে।',
+        message: 'মিল বন্ধ রাখতে অন্তত ১ দিন আগে অনুরোধ পাঠাতে হবে এবং কোন বেলা থেকে চালু হবে তা উল্লেখ করতে হবে।',
         priority: 'normal',
         is_pinned: false,
         is_system: false,
         created_by: uManager.id,
         created_at: `${d(2)}T15:00:00Z`,
+      },
+      {
+        id: 'nt-4',
+        mess_id: mess1.id,
+        category: 'bazar',
+        title: 'দৈনিক বাজার — ৳1,850',
+        message: 'তানভীর আহমেদ বাজার করেছেন: রুই মাছ ৩ কেজি, আলু, পেঁয়াজ, কাঁচামরিচ, পটল, শাক।',
+        priority: 'normal',
+        is_pinned: false,
+        is_system: true,
+        created_by: uManager.id,
+        created_at: `${d(3)}T10:30:00Z`,
+      },
+      {
+        id: 'nt-5',
+        mess_id: mess1.id,
+        category: 'members',
+        title: 'নতুন সদস্যের যোগদানের অনুরোধ',
+        message: 'ফারহান সাদিক মেসে যোগ দিতে চান। সদস্য ট্যাব থেকে অ্যাপ্রুভ করুন।',
+        priority: 'important',
+        is_pinned: false,
+        is_system: true,
+        created_by: uPending.id,
+        created_at: `${today}T09:15:00Z`,
       },
     ],
     notification_reads: [],
@@ -1488,11 +1515,12 @@ export async function assignMonthlyManager(messId, targetMonth, newManagerId, no
 // --- NOTIFICATIONS ---
 
 export async function createNotification(payload) {
+  const fullPayload = { category: 'general', ...payload };
   if (demoActive) {
     const db = ensureDemoDb();
     const row = {
       id: makeId('nt'),
-      ...payload,
+      ...fullPayload,
       is_system: false,
       created_at: new Date().toISOString(),
     };
@@ -1501,7 +1529,7 @@ export async function createNotification(payload) {
     return row;
   }
   const sb = await getSupabase();
-  const { data, error } = await sb.from('notifications').insert(payload).select().single();
+  const { data, error } = await sb.from('notifications').insert(fullPayload).select().single();
   if (error) throw error;
   return data;
 }

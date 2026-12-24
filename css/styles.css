@@ -1149,6 +1149,41 @@ dialog.app-modal::backdrop {
 .live-meal-box.lunch { border-top: 3px solid #0f766e; }
 .live-meal-box.dinner { border-top: 3px solid #0369a1; }
 
+/* Categorized Separate Notice Boards */
+.notice-boards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 16px;
+}
+
+.notice-board-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: var(--shadow-sm);
+}
+
+.notice-board-card.cat-members { border-top: 4px solid #7c3aed; }
+.notice-board-card.cat-meals   { border-top: 4px solid #ea580c; }
+.notice-board-card.cat-money   { border-top: 4px solid #15803d; }
+.notice-board-card.cat-bazar   { border-top: 4px solid #0284c7; }
+.notice-board-card.cat-general { border-top: 4px solid #0f766e; }
+
+.notice-mini-item {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--surface-2);
+}
+
+.notice-mini-item.unread {
+  border-color: var(--primary);
+}
+
 .live-meal-count {
   font-size: 1.7rem;
   font-weight: 800;

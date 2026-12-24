@@ -87,8 +87,9 @@ const state = {
   adminMesses: [],
   selectedMonth: getCurrentDhakaMonth(),
   selectedMealDate: getTodayDhakaDate(),
-  mealTab: 'daily', // 'daily' | 'matrix' | 'off'
+  mealTab: 'daily', // 'daily' | 'submit' | 'off' | 'approvals' | 'matrix'
   liveMealDay: 'today', // 'today' | 'tomorrow'
+  noticeBoardTab: 'all', // 'all' | 'members' | 'meals' | 'money' | 'bazar' | 'general'
   activeView: 'dashboard',
   forceOnboarding: false,
   activeMessesDirectory: [],
@@ -670,10 +671,21 @@ function openActionModal(type, extraId = null) {
         ?.classList.toggle('hidden', ev.target.value !== 'individual');
     });
   } else if (type === 'notice') {
+    const defaultCat = extraId || (state.noticeBoardTab !== 'all' ? state.noticeBoardTab : 'general');
     openModal(
-      '🔔 নতুন নোটিফিকেশন / নোটিশ পোস্ট করুন',
+      '🔔 নতুন নোটিশ পোস্ট করুন',
       `
       <form id="modal-form-notice" class="form-grid">
+        <div class="form-group full">
+          <label class="form-label">কোন বোর্ডে নোটিশটি যাবে? *</label>
+          <select class="form-select" name="category">
+            <option value="members" ${defaultCat === 'members' ? 'selected' : ''}>👥 নতুন সদস্য বোর্ড</option>
+            <option value="meals" ${defaultCat === 'meals' ? 'selected' : ''}>🍛 খাবার ও মিল বোর্ড</option>
+            <option value="money" ${defaultCat === 'money' ? 'selected' : ''}>💵 টাকা-পয়সা ও বিল বোর্ড</option>
+            <option value="bazar" ${defaultCat === 'bazar' ? 'selected' : ''}>🛒 বাজার বোর্ড</option>
+            <option value="general" ${defaultCat === 'general' ? 'selected' : ''}>📢 সাধারণ ও জরুরি বোর্ড</option>
+          </select>
+        </div>
         <div class="form-group full">
           <label class="form-label">শিরোনাম *</label>
           <input class="form-input" name="title" required placeholder="যেমন: জরুরি: ৫ তারিখের মধ্যে টাকা জমা দিন" />
@@ -1201,6 +1213,7 @@ function bindModalFormHandlers() {
     try {
       await createNotification({
         mess_id: state.activeMessId,
+        category: String(fd.get('category') || 'general'),
         title: String(fd.get('title')).trim(),
         message: String(fd.get('message')).trim(),
         priority: fd.get('priority'),
@@ -1583,7 +1596,9 @@ function bindGlobalEvents() {
 
   // Action Modals
   document.querySelectorAll('[data-open-modal]').forEach((btn) => {
-    btn.addEventListener('click', () => openActionModal(btn.dataset.openModal));
+    btn.addEventListener('click', () =>
+      openActionModal(btn.dataset.openModal, btn.dataset.noticeDefaultCat || null)
+    );
   });
   document.querySelectorAll('[data-edit-member]').forEach((btn) => {
     btn.addEventListener('click', () => openActionModal('edit-member', btn.dataset.editMember));
@@ -2037,14 +2052,26 @@ function bindGlobalEvents() {
     }
   });
 
-  // Mark All Notices Read
+  // Switch Notice Board Category Tabs
+  document.querySelectorAll('[data-notice-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.noticeBoardTab = btn.dataset.noticeTab;
+      render();
+    });
+  });
+
+  // Mark Visible Board Notices Read
   document.getElementById('btn-mark-all-read')?.addEventListener('click', async () => {
-    const unreadIds = state.workspace.notifications.filter((n) => !n.isRead).map((n) => n.id);
+    const visible =
+      state.noticeBoardTab === 'all'
+        ? state.workspace.notifications
+        : state.workspace.notifications.filter((n) => (n.category || 'general') === state.noticeBoardTab);
+    const unreadIds = visible.filter((n) => !n.isRead).map((n) => n.id);
     try {
       await markNotificationsRead(unreadIds, state.user.id);
       await loadWorkspace();
       render();
-      showToast('সব নোটিফিকেশন পড়া হিসেবে চিহ্নিত হয়েছে।', 'success');
+      showToast('নোটিফিকেশন পড়া হিসেবে চিহ্নিত হয়েছে।', 'success');
     } catch (err) {
       showToast(err.message, 'error');
     }

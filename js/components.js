@@ -2477,70 +2477,172 @@ export function renderManagersView(state) {
 }
 
 // ============================================================================
-// 12. VIEW: IMPORTANT NOTIFICATIONS & NOTICE BOARD
+// 12. VIEW: CATEGORIZED SEPARATE NOTICE BOARDS
 // ============================================================================
-export function renderNoticesView(state) {
-  const { workspace } = state;
-  const isCurrentManager = canManageMess(state);
-  const unreadIds = workspace.notifications.filter((n) => !n.isRead).map((n) => n.id);
+export const NOTICE_BOARDS = [
+  { id: 'members', icon: '👥', label: 'নতুন সদস্য বোর্ড', subtitle: 'নতুন সদস্য যোগদান ও অনুমোদন' },
+  { id: 'meals', icon: '🍛', label: 'খাবার ও মিল বোর্ড', subtitle: 'মিল বন্ধ, চালু ও দৈনিক মিলের আপডেট' },
+  { id: 'money', icon: '💵', label: 'টাকা-পয়সা ও বিল বোর্ড', subtitle: 'টাকা জমা, ভাড়া, ইউটিলিটি ও বকেয়া' },
+  { id: 'bazar', icon: '🛒', label: 'বাজার বোর্ড', subtitle: 'প্রতিদিনের বাজার ও খরচের তথ্য' },
+  { id: 'general', icon: '📢', label: 'সাধারণ ও জরুরি বোর্ড', subtitle: 'মেসের সাধারণ ঘোষণা ও ম্যানেজার রোটেশন' },
+];
 
+function getNoticeCategoryMeta(cat) {
+  return NOTICE_BOARDS.find((b) => b.id === cat) || NOTICE_BOARDS[4];
+}
+
+function renderSingleNoticeArticle(n, isCurrentManager) {
+  const p = getPriorityMeta(n.priority);
+  const catMeta = getNoticeCategoryMeta(n.category || 'general');
   return `
-    <div class="card">
-      <div class="card-header">
-        <div>
-          <h2 class="card-title">🔔 গুরুত্বপূর্ণ নোটিফিকেশন ও নোটিশ বোর্ড</h2>
-          <p class="card-subtitle">মেসের সব জরুরি ঘোষণা, বিল পরিশোধের তারিখ ও ম্যানেজার পরিবর্তনের তথ্য এখানে থাকবে।</p>
+    <article style="border:1px solid ${n.priority === 'urgent' ? 'var(--danger)' : n.isRead ? 'var(--border)' : 'var(--primary)'};border-radius:12px;padding:14px 16px;background:${n.isRead ? 'var(--surface)' : 'var(--surface-2)'};">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
+        <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+          <span style="font-size:1.05rem;">${p.icon}</span>
+          <strong style="font-size:1rem;">${escapeHtml(n.title)}</strong>
+          <span class="badge badge-muted">${catMeta.icon} ${catMeta.label}</span>
+          <span class="badge ${p.cls}">${p.label}</span>
+          ${n.is_pinned ? `<span class="badge badge-primary">📌 পিন করা</span>` : ''}
+          ${!n.isRead ? `<span class="badge badge-danger">নতুন</span>` : ''}
         </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          ${
-            unreadIds.length
-              ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-mark-all-read">✓ সব পড়া হিসেবে চিহ্নিত করুন (${unreadIds.length})</button>`
-              : ''
-          }
+        ${
+          isCurrentManager
+            ? `<button type="button" class="btn btn-ghost btn-sm text-danger" data-delete-notice="${escapeHtml(n.id)}" title="মুছুন">🗑️</button>`
+            : ''
+        }
+      </div>
+      <p style="margin:8px 0 10px;white-space:pre-line;font-size:0.92rem;">${escapeHtml(n.message)}</p>
+      <div class="text-muted" style="font-size:0.79rem;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+        <span>পোস্ট করেছেন: ${escapeHtml(n.author?.full_name || (n.is_system ? 'সিস্টেম' : 'ম্যানেজার'))}</span>
+        <span>${formatDateTimeBn(n.created_at)}</span>
+      </div>
+    </article>
+  `;
+}
+
+export function renderNoticesView(state) {
+  const { workspace, noticeBoardTab = 'all' } = state;
+  const isCurrentManager = canManageMess(state);
+  const allNotices = workspace.notifications || [];
+
+  const byBoard = new Map(NOTICE_BOARDS.map((b) => [b.id, []]));
+  for (const n of allNotices) {
+    const key = byBoard.has(n.category) ? n.category : 'general';
+    byBoard.get(key).push(n);
+  }
+
+  const visibleNotices =
+    noticeBoardTab === 'all' ? allNotices : (byBoard.get(noticeBoardTab) || []);
+  const unreadVisibleIds = visibleNotices.filter((n) => !n.isRead).map((n) => n.id);
+
+  // Overview grid: all 5 separate boards side by side
+  const overviewGridHtml = `
+    <div class="notice-boards-grid">
+      ${NOTICE_BOARDS.map((b) => {
+        const items = byBoard.get(b.id) || [];
+        const unreadCnt = items.filter((n) => !n.isRead).length;
+        return `
+          <section class="notice-board-card cat-${b.id}">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
+              <div>
+                <h3 style="margin:0;font-size:1.02rem;display:flex;align-items:center;gap:6px;">
+                  <span>${b.icon}</span>
+                  <span>${b.label}</span>
+                  ${unreadCnt > 0 ? `<span class="badge badge-danger">${unreadCnt} নতুন</span>` : `<span class="badge badge-muted">${items.length}</span>`}
+                </h3>
+                <p class="text-muted" style="margin:2px 0 0;font-size:0.8rem;">${b.subtitle}</p>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" data-notice-tab="${b.id}">সব দেখুন →</button>
+            </div>
+
+            ${
+              items.length
+                ? `
+              <div class="stack" style="gap:8px;">
+                ${items
+                  .slice(0, 4)
+                  .map((n) => {
+                    const p = getPriorityMeta(n.priority);
+                    return `
+                      <div class="notice-mini-item ${!n.isRead ? 'unread' : ''}">
+                        <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;">
+                          <div style="font-weight:700;font-size:0.9rem;">${p.icon} ${escapeHtml(n.title)}</div>
+                          ${!n.isRead ? `<span class="badge badge-danger" style="font-size:0.68rem;">নতুন</span>` : ''}
+                        </div>
+                        <div class="text-muted" style="font-size:0.83rem;margin-top:3px;">${escapeHtml(n.message)}</div>
+                        <div class="text-muted" style="font-size:0.74rem;margin-top:5px;">${formatDateTimeBn(n.created_at)}</div>
+                      </div>
+                    `;
+                  })
+                  .join('')}
+              </div>
+            `
+                : `<div class="text-muted" style="text-align:center;padding:18px 8px;font-size:0.86rem;">এই বোর্ডে এখনো কোনো নোটিশ নেই।</div>`
+            }
+          </section>
+        `;
+      }).join('')}
+    </div>
+  `;
+
+  // Single Focused Board View
+  const activeBoardMeta = NOTICE_BOARDS.find((b) => b.id === noticeBoardTab);
+  const singleBoardHtml = activeBoardMeta
+    ? `
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">${activeBoardMeta.icon} ${activeBoardMeta.label} (${visibleNotices.length} টি)</h2>
+            <p class="card-subtitle">${activeBoardMeta.subtitle}</p>
+          </div>
           ${
             isCurrentManager
-              ? `<button type="button" class="btn btn-primary btn-sm" data-open-modal="notice">+ নতুন নোটিশ পোস্ট করুন</button>`
+              ? `<button type="button" class="btn btn-primary btn-sm" data-open-modal="notice" data-notice-default-cat="${activeBoardMeta.id}">+ এই বোর্ডে নোটিশ দিন</button>`
               : ''
           }
+        </div>
+        ${
+          visibleNotices.length
+            ? `<div class="stack" style="gap:12px;">${visibleNotices.map((n) => renderSingleNoticeArticle(n, isCurrentManager)).join('')}</div>`
+            : `<div class="empty-state"><div class="empty-state-icon">${activeBoardMeta.icon}</div>${activeBoardMeta.label}-এ এখনো কোনো নোটিশ নেই।</div>`
+        }
+      </div>
+    `
+    : '';
+
+  return `
+    <div class="stack">
+      <div class="card" style="padding:16px 20px;">
+        <div class="card-header" style="margin-bottom:12px;">
+          <div>
+            <h2 class="card-title">🔔 বিষয়ভিত্তিক নোটিশ বোর্ডসমূহ</h2>
+            <p class="card-subtitle">নতুন সদস্য, খাবার/মিল, টাকা-পয়সা, বাজার ও সাধারণ ঘোষণা — সব আলাদা আলাদা বোর্ডে সাজানো আছে।</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            ${
+              unreadVisibleIds.length
+                ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-mark-all-read">✓ পড়া হিসেবে চিহ্নিত করুন (${unreadVisibleIds.length})</button>`
+                : ''
+            }
+            ${
+              isCurrentManager
+                ? `<button type="button" class="btn btn-primary btn-sm" data-open-modal="notice">+ নতুন নোটিশ পোস্ট করুন</button>`
+                : ''
+            }
+          </div>
+        </div>
+
+        <div class="tabs" style="flex-wrap:wrap;">
+          <button type="button" class="tab-btn ${noticeBoardTab === 'all' ? 'active' : ''}" data-notice-tab="all">🗂️ সব বোর্ড (${allNotices.length})</button>
+          ${NOTICE_BOARDS.map((b) => {
+            const items = byBoard.get(b.id) || [];
+            const u = items.filter((n) => !n.isRead).length;
+            return `<button type="button" class="tab-btn ${noticeBoardTab === b.id ? 'active' : ''}" data-notice-tab="${b.id}">${b.icon} ${b.label.replace(' বোর্ড', '')} (${items.length})${u > 0 ? ' •' : ''}</button>`;
+          }).join('')}
         </div>
       </div>
 
-      ${
-        workspace.notifications.length
-          ? `
-        <div class="stack" style="gap:12px;">
-          ${workspace.notifications
-            .map((n) => {
-              const p = getPriorityMeta(n.priority);
-              return `
-                <article style="border:1px solid ${n.priority === 'urgent' ? 'var(--danger)' : n.isRead ? 'var(--border)' : 'var(--primary)'};border-radius:12px;padding:15px 16px;background:${n.isRead ? 'var(--surface)' : 'var(--surface-2)'};">
-                  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
-                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                      <span style="font-size:1.1rem;">${p.icon}</span>
-                      <strong style="font-size:1.02rem;">${escapeHtml(n.title)}</strong>
-                      <span class="badge ${p.cls}">${p.label}</span>
-                      ${n.is_pinned ? `<span class="badge badge-primary">📌 পিন করা</span>` : ''}
-                      ${!n.isRead ? `<span class="badge badge-danger">নতুন</span>` : ''}
-                    </div>
-                    ${
-                      isCurrentManager
-                        ? `<button type="button" class="btn btn-ghost btn-sm text-danger" data-delete-notice="${escapeHtml(n.id)}" title="মুছুন">🗑️</button>`
-                        : ''
-                    }
-                  </div>
-                  <p style="margin:8px 0 10px;white-space:pre-line;">${escapeHtml(n.message)}</p>
-                  <div class="text-muted" style="font-size:0.8rem;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;">
-                    <span>পোস্ট করেছেন: ${escapeHtml(n.author?.full_name || (n.is_system ? 'সিস্টেম' : 'ম্যানেজার'))}</span>
-                    <span>${formatDateTimeBn(n.created_at)}</span>
-                  </div>
-                </article>
-              `;
-            })
-            .join('')}
-        </div>
-      `
-          : `<div class="empty-state"><div class="empty-state-icon">🔔</div>এখনো কোনো নোটিফিকেশন নেই।</div>`
-      }
+      ${noticeBoardTab === 'all' ? overviewGridHtml : singleBoardHtml}
     </div>
   `;
 }
