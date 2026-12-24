@@ -392,6 +392,105 @@ a {
   border-radius: var(--radius-full);
 }
 
+/* 3-Part Grouped Sidebar Accordion & Sub-menus */
+.nav-group {
+  margin-top: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.nav-group-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text);
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.14s;
+}
+
+.nav-group-summary::-webkit-details-marker {
+  display: none;
+}
+
+.nav-group-summary:hover {
+  background: var(--surface-hover);
+}
+
+.nav-group-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.nav-group-chevron {
+  font-size: 0.72rem;
+  color: var(--text-soft);
+  transition: transform 0.18s ease;
+}
+
+.nav-group[open] .nav-group-chevron {
+  transform: rotate(90deg);
+}
+
+.nav-group.group-income { border-left: 3px solid var(--success); }
+.nav-group.group-expense { border-left: 3px solid #ea580c; }
+.nav-group.group-manage { border-left: 3px solid var(--primary); }
+
+.nav-submenu {
+  padding: 4px 6px 6px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.nav-subitem {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.88rem;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+  transition: background 0.14s, color 0.14s;
+}
+
+.nav-subitem:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.nav-subitem.active {
+  background: var(--primary-soft);
+  color: var(--primary-soft-text);
+  font-weight: 700;
+}
+
+.nav-subitem .nav-badge {
+  margin-left: auto;
+  background: var(--danger);
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: var(--radius-full);
+}
+
 .sidebar-footer {
   padding: 12px 14px;
   border-top: 1px solid var(--border);
@@ -1117,7 +1216,7 @@ dialog.app-modal::backdrop {
 
 .bulk-row {
   display: grid;
-  grid-template-columns: 1.3fr 1fr 0.9fr 0.85fr auto;
+  grid-template-columns: 1.4fr 1fr 1fr auto;
   gap: 8px;
   align-items: center;
 }

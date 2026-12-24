@@ -408,19 +408,21 @@ export function renderOnboardingScreen(state) {
 }
 
 // ============================================================================
-// 3. MAIN APPLICATION SHELL
+// 3. MAIN APPLICATION SHELL (3-PART GROUPED SIDEBAR WITH SUB-MENUS)
 // ============================================================================
-const NAV_ITEMS = [
-  { id: 'dashboard', icon: '📊', label: 'ড্যাশবোর্ড', section: 'হিসাব ও ওভারভিউ' },
-  { id: 'meals', icon: '🍛', label: 'দৈনিক মিল হিসাব', section: 'হিসাব ও ওভারভিউ' },
-  { id: 'bazar', icon: '🛒', label: 'বাজার ও খাবার খরচ', section: 'হিসাব ও ওভারভিউ' },
-  { id: 'deposits', icon: '💵', label: 'টাকা জমা (ডিপোজিট)', section: 'হিসাব ও ওভারভিউ' },
-  { id: 'bills', icon: '🏠', label: 'বাসা ভাড়া ও মেস খরচ', section: 'হিসাব ও ওভারভিউ' },
-  { id: 'summary', icon: '📑', label: 'মাসিক চূড়ান্ত হিসাব', section: 'হিসাব ও ওভারভিউ' },
-  { id: 'members', icon: '👥', label: 'সদস্য ও মেসের তথ্য', section: 'পরিচালনা' },
-  { id: 'managers', icon: '👑', label: 'ম্যানেজার রোটেশন', section: 'পরিচালনা' },
-  { id: 'notices', icon: '🔔', label: 'নোটিফিকেশন বোর্ড', section: 'পরিচালনা' },
-];
+const PAGE_TITLES = {
+  dashboard: 'ড্যাশবোর্ড',
+  deposits: 'টাকা জমা',
+  meals: 'দৈনিক মিল হিসাব',
+  bazar: 'বাজার ও খাবার খরচ',
+  rent: 'বাসা ভাড়া (সমান ভাগ)',
+  expenses: 'বিদ্যুৎ, গ্যাস ও মেস খরচ',
+  summary: 'মাসিক চূড়ান্ত হিসাব',
+  members: 'সদস্য ও মেসের তথ্য',
+  managers: 'ম্যানেজার রোটেশন',
+  notices: 'নোটিশ বোর্ডসমূহ',
+  admin: 'সুপার অ্যাডমিন — মেস অ্যাপ্রুভাল প্যানেল',
+};
 
 export function renderAppShell(state, contentHtml) {
   const {
@@ -429,6 +431,7 @@ export function renderAppShell(state, contentHtml) {
     workspace,
     selectedMonth,
     activeView,
+    depositFilter = 'all',
     myMesses,
     activeMessId,
   } = state;
@@ -443,6 +446,7 @@ export function renderAppShell(state, contentHtml) {
   const pendingMealApprovalsCount =
     (workspace?.mealOffRequests || []).filter((r) => r.status === 'pending').length +
     (workspace?.mealSubmissions || []).filter((s) => s.status === 'pending').length;
+  const manageTotalBadge = unreadCount + (canManage ? pendingMembersCount : 0);
 
   const curMonth = getCurrentDhakaMonth();
   const monthOptions = getMonthOptions(curMonth);
@@ -455,45 +459,129 @@ export function renderAppShell(state, contentHtml) {
     (x) => x.mess.status === 'active' && x.membership.status === 'active'
   );
 
-  let lastSection = '';
-  const navHtml = NAV_ITEMS.map((item) => {
-    let secHeader = '';
-    if (item.section !== lastSection) {
-      lastSection = item.section;
-      secHeader = `<div class="nav-section-label">${item.section}</div>`;
-    }
-    let badge = '';
-    if (item.id === 'notices' && unreadCount > 0) {
-      badge = `<span class="nav-badge">${unreadCount}</span>`;
-    } else if (item.id === 'members' && canManage && pendingMembersCount > 0) {
-      badge = `<span class="nav-badge">${pendingMembersCount}</span>`;
-    } else if (item.id === 'meals' && canManage && pendingMealApprovalsCount > 0) {
-      badge = `<span class="nav-badge">${pendingMealApprovalsCount}</span>`;
-    }
-    return `
-      ${secHeader}
-      <button type="button" class="nav-item ${activeView === item.id ? 'active' : ''}" data-nav="${item.id}">
-        <span>${item.icon}</span>
-        <span>${item.label}</span>
-        ${badge}
+  const messMenuHtml = mess
+    ? `
+      <!-- Top Standalone Dashboard -->
+      <button type="button" class="nav-item ${activeView === 'dashboard' ? 'active' : ''}" data-nav="dashboard">
+        <span>📊</span>
+        <span>ড্যাশবোর্ড</span>
       </button>
+
+      <!-- PART 1: জমার অংশ -->
+      <details open class="nav-group group-income">
+        <summary class="nav-group-summary">
+          <span class="nav-group-title"><span>💵</span><span>জমার অংশ</span></span>
+          <span class="nav-group-chevron">▶</span>
+        </summary>
+        <div class="nav-submenu">
+          <button type="button" class="nav-subitem ${activeView === 'deposits' && depositFilter === 'meal' ? 'active' : ''}" data-nav="deposits" data-deposit-filter="meal">
+            <span>🤝</span><span>ম্যানেজারকে জমা</span>
+          </button>
+          <button type="button" class="nav-subitem ${activeView === 'deposits' && depositFilter === 'fixed' ? 'active' : ''}" data-nav="deposits" data-deposit-filter="fixed">
+            <span>🏠</span><span>বাসা ভাড়া জমা</span>
+          </button>
+          <button type="button" class="nav-subitem ${activeView === 'deposits' && depositFilter === 'all' ? 'active' : ''}" data-nav="deposits" data-deposit-filter="all">
+            <span>📋</span><span>সকল জমার তালিকা</span>
+          </button>
+        </div>
+      </details>
+
+      <!-- PART 2: খরচের অংশ -->
+      <details open class="nav-group group-expense">
+        <summary class="nav-group-summary">
+          <span class="nav-group-title">
+            <span>🧾</span><span>খরচের অংশ</span>
+            ${canManage && pendingMealApprovalsCount > 0 ? `<span class="badge badge-danger" style="padding:1px 6px;font-size:0.68rem;">${pendingMealApprovalsCount}</span>` : ''}
+          </span>
+          <span class="nav-group-chevron">▶</span>
+        </summary>
+        <div class="nav-submenu">
+          <button type="button" class="nav-subitem ${activeView === 'meals' ? 'active' : ''}" data-nav="meals">
+            <span>🍛</span><span>দৈনিক মিল হিসাব</span>
+            ${canManage && pendingMealApprovalsCount > 0 ? `<span class="nav-badge">${pendingMealApprovalsCount}</span>` : ''}
+          </button>
+          <button type="button" class="nav-subitem ${activeView === 'bazar' ? 'active' : ''}" data-nav="bazar">
+            <span>🛒</span><span>বাজার ও খাবার খরচ</span>
+          </button>
+          <button type="button" class="nav-subitem ${activeView === 'rent' ? 'active' : ''}" data-nav="rent">
+            <span>🏠</span><span>বাসা ভাড়া (সমান ভাগ)</span>
+          </button>
+          <button type="button" class="nav-subitem ${activeView === 'expenses' ? 'active' : ''}" data-nav="expenses">
+            <span>⚡</span><span>বিদ্যুৎ, গ্যাস ও মেস খরচ</span>
+          </button>
+          <button type="button" class="nav-subitem ${activeView === 'summary' ? 'active' : ''}" data-nav="summary">
+            <span>📑</span><span>মাসিক চূড়ান্ত হিসাব</span>
+          </button>
+        </div>
+      </details>
+
+      <!-- PART 3: পরিচালনা অংশ (মেস ম্যানেজার / অ্যাডমিন পরিচালনা) -->
+      <details open class="nav-group group-manage">
+        <summary class="nav-group-summary">
+          <span class="nav-group-title">
+            <span>⚙️</span><span>${isSuperAdmin ? 'অ্যাডমিন পরিচালনা' : 'মেস পরিচালনা'}</span>
+            ${manageTotalBadge > 0 ? `<span class="badge badge-danger" style="padding:1px 6px;font-size:0.68rem;">${manageTotalBadge}</span>` : ''}
+          </span>
+          <span class="nav-group-chevron">▶</span>
+        </summary>
+        <div class="nav-submenu">
+          <button type="button" class="nav-subitem ${activeView === 'members' ? 'active' : ''}" data-nav="members">
+            <span>👥</span><span>সদস্য ও মেসের তথ্য</span>
+            ${canManage && pendingMembersCount > 0 ? `<span class="nav-badge">${pendingMembersCount}</span>` : ''}
+          </button>
+          <button type="button" class="nav-subitem ${activeView === 'managers' ? 'active' : ''}" data-nav="managers">
+            <span>👑</span><span>ম্যানেজার রোটেশন</span>
+          </button>
+          <button type="button" class="nav-subitem ${activeView === 'notices' ? 'active' : ''}" data-nav="notices">
+            <span>🔔</span><span>নোটিশ বোর্ড</span>
+            ${unreadCount > 0 ? `<span class="nav-badge">${unreadCount}</span>` : ''}
+          </button>
+          ${
+            !isSuperAdmin
+              ? `
+            <button type="button" class="nav-subitem" id="btn-open-onboarding">
+              <span>➕</span><span>নতুন মেস / যোগ দিন</span>
+            </button>
+          `
+              : ''
+          }
+          <button type="button" class="nav-subitem" id="btn-edit-profile">
+            <span>👤</span><span>আমার প্রোফাইল</span>
+          </button>
+        </div>
+      </details>
+    `
+    : `
+      <details open class="nav-group group-manage">
+        <summary class="nav-group-summary">
+          <span class="nav-group-title"><span>⚙️</span><span>অ্যাডমিন পরিচালনা</span></span>
+          <span class="nav-group-chevron">▶</span>
+        </summary>
+        <div class="nav-submenu">
+          <button type="button" class="nav-subitem" id="btn-edit-profile">
+            <span>👤</span><span>আমার প্রোফাইল</span>
+          </button>
+        </div>
+      </details>
     `;
-  }).join('');
 
   const adminNavHtml = isSuperAdmin
     ? `
-      <div class="nav-section-label">সুপার অ্যাডমিন</div>
-      <button type="button" class="nav-item ${activeView === 'admin' ? 'active' : ''}" data-nav="admin">
+      <button type="button" class="nav-item ${activeView === 'admin' ? 'active' : ''}" data-nav="admin" style="margin-bottom:4px;">
         <span>🛡️</span>
         <span>মেস অ্যাপ্রুভাল প্যানেল</span>
       </button>
     `
     : '';
 
-  const pageMeta =
-    activeView === 'admin'
-      ? { title: 'সুপার অ্যাডমিন — মেস অ্যাপ্রুভাল প্যানেল' }
-      : { title: NAV_ITEMS.find((n) => n.id === activeView)?.label || 'ড্যাশবোর্ড' };
+  const pageTitle =
+    activeView === 'deposits'
+      ? depositFilter === 'meal'
+        ? 'জমার অংশ — ম্যানেজারকে জমা'
+        : depositFilter === 'fixed'
+          ? 'জমার অংশ — বাসা ভাড়া জমা'
+          : 'জমার অংশ — সকল তালিকা'
+      : PAGE_TITLES[activeView] || 'ড্যাশবোর্ড';
 
   return `
     <div class="app-shell">
@@ -509,22 +597,7 @@ export function renderAppShell(state, contentHtml) {
 
         <nav class="sidebar-nav" aria-label="প্রধান মেনু">
           ${adminNavHtml}
-          ${mess ? navHtml : ''}
-          <div class="nav-section-label">অ্যাকাউন্ট</div>
-          ${
-            !isSuperAdmin
-              ? `
-            <button type="button" class="nav-item" id="btn-open-onboarding">
-              <span>➕</span>
-              <span>নতুন মেস / যোগ দিন</span>
-            </button>
-          `
-              : ''
-          }
-          <button type="button" class="nav-item" id="btn-edit-profile">
-            <span>⚙️</span>
-            <span>আমার প্রোফাইল</span>
-          </button>
+          ${messMenuHtml}
         </nav>
 
         <div class="sidebar-footer">
@@ -559,7 +632,7 @@ export function renderAppShell(state, contentHtml) {
         <header class="topbar">
           <div class="topbar-left">
             <button type="button" class="btn-icon mobile-menu-btn" id="btn-mobile-menu" aria-label="মেনু">☰</button>
-            <h1 class="topbar-title">${escapeHtml(pageMeta.title)}</h1>
+            <h1 class="topbar-title">${escapeHtml(pageTitle)}</h1>
           </div>
           <div class="topbar-right">
             ${
@@ -614,9 +687,9 @@ export function renderAppShell(state, contentHtml) {
           ? `
         <nav class="mobile-bottom-nav" aria-label="দ্রুত নেভিগেশন">
           <button type="button" class="${activeView === 'dashboard' ? 'active' : ''}" data-nav="dashboard"><span>📊</span>হোম</button>
+          <button type="button" class="${activeView === 'deposits' ? 'active' : ''}" data-nav="deposits" data-deposit-filter="all"><span>💵</span>জমা</button>
           <button type="button" class="${activeView === 'meals' ? 'active' : ''}" data-nav="meals"><span>🍛</span>মিল</button>
-          <button type="button" class="${activeView === 'bazar' ? 'active' : ''}" data-nav="bazar"><span>🛒</span>বাজার</button>
-          <button type="button" class="${activeView === 'summary' ? 'active' : ''}" data-nav="summary"><span>📑</span>হিসাব</button>
+          <button type="button" class="${activeView === 'bazar' || activeView === 'expenses' || activeView === 'rent' ? 'active' : ''}" data-nav="bazar"><span>🧾</span>খরচ</button>
           <button type="button" class="${activeView === 'notices' ? 'active' : ''}" data-nav="notices"><span>🔔</span>নোটিশ${unreadCount > 0 ? ` (${unreadCount})` : ''}</button>
         </nav>
       `
@@ -823,38 +896,55 @@ export function renderDashboardView(state) {
       </div>
     </div>
 
-    <!-- Top Mess KPIs -->
-    <div class="kpi-grid">
-      <div class="kpi-card">
-        <span class="kpi-label">মোট মিল <span>🍛</span></span>
-        <span class="kpi-value">${formatMeal(accounting.totalMeals)}</span>
-        <span class="kpi-sub">সক্রিয় সদস্য: ${accounting.activeMemberCount} জন</span>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-label">মোট বাজার খরচ <span>🛒</span></span>
-        <span class="kpi-value">${formatMoney(accounting.totalBazar)}</span>
-        <span class="kpi-sub">বাজার এন্ট্রি: ${workspace.bazar.length} টি</span>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-label">বর্তমান মিল রেট <span>⚖️</span></span>
-        <span class="kpi-value" style="color:var(--primary);">${formatMoney(accounting.mealRate)}</span>
-        <span class="kpi-sub">প্রতি মিল গড় খরচ</span>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-label">ম্যানেজারকে জমা <span>💵</span></span>
-        <span class="kpi-value">${formatMoney(accounting.totalManagerDeposits)}</span>
-        <span class="kpi-sub">ম্যানেজার হাতে ক্যাশ: <strong class="${accounting.managerCashInHand >= 0 ? 'text-success' : 'text-danger'}">${formatMoney(accounting.managerCashInHand)}</strong></span>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-label">বিদ্যুৎ, গ্যাস${accounting.hasKhala ? ' ও খালা' : ' ও ইউটিলিটি'} <span>⚡</span></span>
-        <span class="kpi-value">${formatMoney(accounting.totalUtilityAndKhala)}</span>
-        <span class="kpi-sub">জনপ্রতি শেয়ার: ${formatMoney(accounting.utilityEqualPerActive)} ${accounting.hasKhala ? '• খালা অ্যাক্টিভ' : '• খালা নাই'}</span>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-label">মোট বাসা ভাড়া <span>🏠</span></span>
-        <span class="kpi-value">${formatMoney(accounting.totalHouseRent)}</span>
-        <span class="kpi-sub">জনপ্রতি: <strong>${formatMoney(accounting.houseRentPerMember)}</strong> • জমা: ${formatMoney(accounting.totalHouseRentDeposits)}</span>
-      </div>
+    <!-- Side-by-Side: জমার অংশ (Left) vs খরচের অংশ (Right) -->
+    <div class="grid-2" style="margin-bottom:20px;">
+      <section class="card" style="border-top:4px solid var(--success);">
+        <div class="card-header" style="margin-bottom:12px;">
+          <h2 class="card-title">💵 জমার অংশ (${formatMonthBn(selectedMonth)})</h2>
+          <button type="button" class="btn btn-ghost btn-sm" data-nav="deposits" data-deposit-filter="all">বিস্তারিত →</button>
+        </div>
+        <div class="kpi-grid" style="margin-bottom:0;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));">
+          <div class="kpi-card">
+            <span class="kpi-label">ম্যানেজারকে জমা</span>
+            <span class="kpi-value text-success">${formatMoney(accounting.totalManagerDeposits)}</span>
+            <span class="kpi-sub">হাতে ক্যাশ: <strong class="${accounting.managerCashInHand >= 0 ? 'text-success' : 'text-danger'}">${formatMoney(accounting.managerCashInHand)}</strong></span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">বাসা ভাড়া জমা</span>
+            <span class="kpi-value text-success">${formatMoney(accounting.totalHouseRentDeposits)}</span>
+            <span class="kpi-sub">ভাড়া ব্যালেন্স: <strong class="${accounting.houseRentCashInHand >= 0 ? 'text-success' : 'text-danger'}">${formatMoney(accounting.houseRentCashInHand)}</strong></span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">সর্বমোট জমা</span>
+            <span class="kpi-value">${formatMoney(accounting.totalDeposits)}</span>
+            <span class="kpi-sub">সদস্য: ${accounting.activeMemberCount} জন</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" style="border-top:4px solid #ea580c;">
+        <div class="card-header" style="margin-bottom:12px;">
+          <h2 class="card-title">🧾 খরচের অংশ (${formatMonthBn(selectedMonth)})</h2>
+          <button type="button" class="btn btn-ghost btn-sm" data-nav="summary">চূড়ান্ত হিসাব →</button>
+        </div>
+        <div class="kpi-grid" style="margin-bottom:0;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));">
+          <div class="kpi-card">
+            <span class="kpi-label">বাজার (${formatMeal(accounting.totalMeals)} মিল)</span>
+            <span class="kpi-value">${formatMoney(accounting.totalBazar)}</span>
+            <span class="kpi-sub">মিল রেট: <strong style="color:var(--primary);">${formatMoney(accounting.mealRate)}</strong></span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">বিদ্যুৎ/গ্যাস${accounting.hasKhala ? '/খালা' : ''}</span>
+            <span class="kpi-value">${formatMoney(accounting.totalUtilityAndKhala)}</span>
+            <span class="kpi-sub">জনপ্রতি: ${formatMoney(accounting.utilityEqualPerActive)} ${accounting.hasKhala ? '• খালা অ্যাক্টিভ' : '• খালা নাই'}</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">মোট বাসা ভাড়া</span>
+            <span class="kpi-value">${formatMoney(accounting.totalHouseRent)}</span>
+            <span class="kpi-sub">জনপ্রতি: <strong>${formatMoney(accounting.houseRentPerMember)}</strong></span>
+          </div>
+        </div>
+      </section>
     </div>
 
     <div class="grid-2">
@@ -967,8 +1057,8 @@ export function renderDashboardView(state) {
 
         <div class="card">
           <div class="card-header">
-            <h2 class="card-title">🏠 ভাড়া ও ইউটিলিটি সারাংশ</h2>
-            <button type="button" class="btn btn-ghost btn-sm" data-nav="bills">বিস্তারিত →</button>
+            <h2 class="card-title">⚡ বিদ্যুৎ, গ্যাস ও মেস খরচ</h2>
+            <button type="button" class="btn btn-ghost btn-sm" data-nav="expenses">বিস্তারিত →</button>
           </div>
           ${
             accounting.fixedByCategory.length
@@ -1748,22 +1838,37 @@ export function renderBazarView(state) {
 }
 
 // ============================================================================
-// 7. VIEW: DEPOSITS (JOMA)
+// 7. VIEW: DEPOSITS (জমার অংশ — ম্যানেজারকে জমা / বাসা ভাড়া জমা / সকল জমা)
 // ============================================================================
 export function renderDepositsView(state) {
-  const { workspace, accounting } = state;
+  const { workspace, accounting, depositFilter = 'all' } = state;
   const isCurrentManager = canManageMess(state);
   const memberMap = new Map(workspace.members.map((m) => [m.user_id, m]));
+
+  const filteredDeposits =
+    depositFilter === 'all'
+      ? workspace.deposits
+      : workspace.deposits.filter((d) =>
+          depositFilter === 'fixed' ? d.deposit_type === 'fixed' : d.deposit_type !== 'fixed'
+        );
+
+  const filteredTotal = filteredDeposits.reduce((s, d) => s + (Number(d.amount) || 0), 0);
+  const titleLabel =
+    depositFilter === 'meal'
+      ? '🤝 ম্যানেজারকে জমা'
+      : depositFilter === 'fixed'
+        ? '🏠 বাসা ভাড়া জমা'
+        : '💵 সকল জমার তালিকা';
 
   return `
     <div class="kpi-grid">
       <div class="kpi-card">
         <span class="kpi-label">ম্যানেজারকে জমা <span>🤝</span></span>
-        <span class="kpi-value text-success">${formatMoney(accounting.totalMealDeposits)}</span>
+        <span class="kpi-value text-success">${formatMoney(accounting.totalManagerDeposits)}</span>
       </div>
       <div class="kpi-card">
         <span class="kpi-label">বাসা ভাড়া জমা <span>🏠</span></span>
-        <span class="kpi-value text-success">${formatMoney(accounting.totalFixedDeposits)}</span>
+        <span class="kpi-value text-success">${formatMoney(accounting.totalHouseRentDeposits)}</span>
       </div>
       <div class="kpi-card">
         <span class="kpi-label">সর্বমোট জমা <span>💵</span></span>
@@ -1774,18 +1879,25 @@ export function renderDepositsView(state) {
     <div class="card">
       <div class="card-header">
         <div>
-          <h2 class="card-title">💵 সদস্যদের টাকা জমার ইতিহাস</h2>
+          <h2 class="card-title">${titleLabel} (${filteredDeposits.length} টি)</h2>
           <p class="card-subtitle">শুধুমাত্র ২টি খাত: <strong>ম্যানেজারকে জমা</strong> এবং <strong>বাসা ভাড়া</strong>।</p>
         </div>
-        ${
-          isCurrentManager
-            ? `<button type="button" class="btn btn-primary btn-sm" data-open-modal="deposit">+ টাকা জমা যোগ করুন</button>`
-            : ''
-        }
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <div class="tabs">
+            <button type="button" class="tab-btn ${depositFilter === 'meal' ? 'active' : ''}" data-deposit-filter-btn="meal">🤝 ম্যানেজারকে জমা</button>
+            <button type="button" class="tab-btn ${depositFilter === 'fixed' ? 'active' : ''}" data-deposit-filter-btn="fixed">🏠 বাসা ভাড়া</button>
+            <button type="button" class="tab-btn ${depositFilter === 'all' ? 'active' : ''}" data-deposit-filter-btn="all">সকল</button>
+          </div>
+          ${
+            isCurrentManager
+              ? `<button type="button" class="btn btn-primary btn-sm" data-open-modal="deposit" data-modal-extra="${depositFilter === 'fixed' ? 'fixed' : 'meal'}">+ টাকা জমা যোগ করুন</button>`
+              : ''
+          }
+        </div>
       </div>
 
       ${
-        workspace.deposits.length
+        filteredDeposits.length
           ? `
         <div class="table-wrap">
           <table class="data-table">
@@ -1801,7 +1913,7 @@ export function renderDepositsView(state) {
               </tr>
             </thead>
             <tbody>
-              ${workspace.deposits
+              ${filteredDeposits
                 .map((d) => {
                   const mem = memberMap.get(d.user_id);
                   const isMeal = d.deposit_type !== 'fixed';
@@ -1825,49 +1937,38 @@ export function renderDepositsView(state) {
             </tbody>
             <tfoot>
               <tr>
-                <td colspan="5">সর্বমোট জমা</td>
-                <td class="num text-success">${formatMoney(accounting.totalDeposits)}</td>
+                <td colspan="5">মোট (${titleLabel})</td>
+                <td class="num text-success">${formatMoney(filteredTotal)}</td>
                 ${isCurrentManager ? '<td></td>' : ''}
               </tr>
             </tfoot>
           </table>
         </div>
       `
-          : `<div class="empty-state"><div class="empty-state-icon">💵</div>এই মাসে এখনো কোনো টাকা জমা এন্ট্রি হয়নি।</div>`
+          : `<div class="empty-state"><div class="empty-state-icon">💵</div>এই খাতে এখনো কোনো টাকা জমা এন্ট্রি হয়নি।</div>`
       }
     </div>
   `;
 }
 
 // ============================================================================
-// 8. VIEW: HOUSE RENT (PART 1) & UTILITIES + OPTIONAL KHALA EXPENSES (PART 2)
+// 8A. VIEW: HOUSE RENT ONLY (বাসা ভাড়া — একক খাত, সবার মাঝে সমান ভাগ)
 // ============================================================================
-export function renderBillsView(state) {
+export function renderHouseRentView(state) {
   const { workspace, accounting } = state;
   const mess = workspace.mess;
   const isCurrentManager = canManageMess(state);
-  const memberMap = new Map(workspace.members.map((m) => [m.user_id, m]));
   const totalHouseRent = Number(mess.total_house_rent) || 0;
-  const hasKhala = Boolean(mess.has_khala);
-  const khalaMonthlyBill = Number(mess.khala_monthly_bill) || 0;
-
-  // Show only Part 2 expenses (exclude 'বাসা ভাড়া', and hide 'বুয়া / খালা বিল' when hasKhala is false)
-  const visibleUtilityRows = workspace.fixedExpenses.filter((f) => {
-    if (f.category === 'বাসা ভাড়া') return false;
-    if (f.category === 'বুয়া / খালা বিল' && !hasKhala) return false;
-    return true;
-  });
 
   return `
     <div class="stack">
-      <!-- PART 1: HOUSE RENT (SINGLE DEDICATED CATEGORY) -->
       <section class="card" style="border-color:var(--primary);">
         <div class="card-header">
           <div>
-            <h2 class="card-title">🏠 অংশ ১: বাসা ভাড়া (একক খাত — সবার মাঝে সমান ভাগ)</h2>
-            <p class="card-subtitle">মোট বাসা ভাড়া এখানে বসিয়ে দিলে যতজন সদস্য যুক্ত থাকবে সবার অংশে অটোমেটিক সমান ভাগ হয়ে যাবে।</p>
+            <h2 class="card-title">🏠 বাসা ভাড়া (একক খাত — সবার মাঝে সমান ভাগ)</h2>
+            <p class="card-subtitle">মোট বাসা ভাড়া এখানে বসিয়ে দিলে যতজন সক্রিয় সদস্য যুক্ত থাকবে সবার অংশে অটোমেটিক সমান ভাগ হয়ে যাবে।</p>
           </div>
-          <span class="badge badge-primary" style="font-size:0.86rem;padding:5px 12px;">
+          <span class="badge badge-primary" style="font-size:0.88rem;padding:5px 12px;">
             জনপ্রতি ভাড়া: ${formatMoney(accounting.houseRentPerMember)}
           </span>
         </div>
@@ -1884,7 +1985,7 @@ export function renderBillsView(state) {
           <div class="kpi-card">
             <span class="kpi-label">বাসা ভাড়া জমা হয়েছে <span>💵</span></span>
             <span class="kpi-value text-success">${formatMoney(accounting.totalHouseRentDeposits)}</span>
-            <span class="kpi-sub">বাকি/ব্যালেন্স: ${formatMoney(accounting.houseRentCashInHand, true)}</span>
+            <span class="kpi-sub">ব্যালেন্স: ${formatMoney(accounting.houseRentCashInHand, true)}</span>
           </div>
         </div>
 
@@ -1903,148 +2004,228 @@ export function renderBillsView(state) {
         }
       </section>
 
-      <!-- PART 2: UTILITIES & OPTIONAL KHALA (MANAGER EXPENSE ACCOUNT) -->
       <section class="card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">⚡ অংশ ২: বিদ্যুৎ, গ্যাস, ইউটিলিটি ও খালার খরচ (ম্যানেজার হিসাব)</h2>
-            <p class="card-subtitle">বাজার খরচের সাথে এই খরচগুলো ম্যানেজার খাতে যুক্ত হবে এবং "ম্যানেজারকে জমা" থেকে সমন্বয় হবে।</p>
+            <h2 class="card-title">👥 সদস্য অনুযায়ী বাসা ভাড়ার হিসাব</h2>
+            <p class="card-subtitle">প্রত্যেক সদস্যের সমান ভাগ বাসা ভাড়া, জমা ও বকেয়া অবস্থা।</p>
           </div>
           ${
             isCurrentManager
-              ? `<button type="button" class="btn btn-primary btn-sm" data-open-modal="fixed">+ নতুন খরচ যোগ করুন</button>`
+              ? `<button type="button" class="btn btn-secondary btn-sm" data-open-modal="deposit" data-modal-extra="fixed">+ বাসা ভাড়া জমা নিন</button>`
               : ''
           }
         </div>
-
-        <!-- Khala Active / Inactive Control Box -->
-        <div style="border:1px solid ${hasKhala ? 'var(--primary)' : 'var(--border)'};border-radius:12px;padding:14px 16px;margin-bottom:16px;background:var(--surface-2);">
-          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:${isCurrentManager ? '10px' : '0'};">
-            <div>
-              <strong>👩‍🍳 রান্নার খালার হিসাব:</strong>
-              ${
-                hasKhala
-                  ? `<span class="badge badge-success" style="margin-left:6px;">✅ খালা আছে (অ্যাক্টিভ)</span>
-                     <span class="text-muted" style="font-size:0.86rem;margin-left:6px;">মাসিক বিল: <strong>${formatMoney(khalaMonthlyBill)}</strong></span>`
-                  : `<span class="badge badge-muted" style="margin-left:6px;">🚫 খালা নাই (কোনো হিসাব নেই)</span>`
-              }
-            </div>
-          </div>
-
-          ${
-            isCurrentManager
-              ? `
-            <form id="form-khala-settings" style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;">
-              <div style="display:flex;gap:14px;align-items:center;padding:8px 0;">
-                <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-weight:700;">
-                  <input type="radio" name="hasKhala" value="true" ${hasKhala ? 'checked' : ''} /> ✅ খালা আছে
-                </label>
-                <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-weight:700;">
-                  <input type="radio" name="hasKhala" value="false" ${!hasKhala ? 'checked' : ''} /> 🚫 খালা নাই (হিসাব থাকবে না)
-                </label>
-              </div>
-              <div class="form-group ${hasKhala ? '' : 'hidden'}" id="khala-bill-input-wrap" style="min-width:200px;">
-                <label class="form-label" for="input-khala-bill">মাসিক খালার খরচ (টাকা)</label>
-                <input class="form-input" id="input-khala-bill" name="khalaMonthlyBill" type="number" min="0" step="1" value="${khalaMonthlyBill}" placeholder="যেমন: 2500" />
-              </div>
-              <button type="submit" class="btn btn-secondary btn-sm">💾 খালার সেটিংস সেভ</button>
-            </form>
-          `
-              : ''
-          }
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>সদস্য</th>
+                <th>রুম / সিট</th>
+                <th class="num">বাসা ভাড়া (সমান ভাগ)</th>
+                <th class="num">বাসা ভাড়া জমা</th>
+                <th class="num">ব্যালেন্স (+/-)</th>
+                <th class="center">অবস্থা</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${accounting.memberRows
+                .map(
+                  (r) => `
+                <tr>
+                  <td class="fw-700">${escapeHtml(r.name)}</td>
+                  <td class="text-muted">${escapeHtml(r.roomNo || '—')}</td>
+                  <td class="num">${formatMoney(r.houseRentShare)}</td>
+                  <td class="num text-success">${formatMoney(r.houseRentDeposit)}</td>
+                  <td class="num fw-700 ${r.houseRentBalance >= -0.01 ? 'text-success' : 'text-danger'}">${formatMoney(r.houseRentBalance, true)}</td>
+                  <td class="center">
+                    ${
+                      Math.abs(r.houseRentBalance) < 0.5
+                        ? `<span class="badge badge-success">পরিশোধিত</span>`
+                        : r.houseRentBalance > 0
+                          ? `<span class="badge badge-info">অগ্রিম আছে</span>`
+                          : `<span class="badge badge-danger">বকেয়া আছে</span>`
+                    }
+                  </td>
+                </tr>
+              `
+                )
+                .join('')}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td colspan="2">সর্বমোট</td>
+                <td class="num">${formatMoney(accounting.totalHouseRent)}</td>
+                <td class="num text-success">${formatMoney(accounting.totalHouseRentDeposits)}</td>
+                <td class="num">${formatMoney(accounting.houseRentCashInHand, true)}</td>
+                <td></td>
+              </tr>
+            </tfoot>
+          </table>
         </div>
+      </section>
+    </div>
+  `;
+}
 
-        <div class="kpi-grid" style="margin-bottom:16px;">
-          <div class="kpi-card">
-            <span class="kpi-label">মোট ইউটিলিটি${hasKhala ? ' ও খালার খরচ' : ''} <span>⚡</span></span>
-            <span class="kpi-value">${formatMoney(accounting.totalUtilityAndKhala)}</span>
-            <span class="kpi-sub">জনপ্রতি সমান ভাগ: ${formatMoney(accounting.utilityEqualPerActive)}</span>
-          </div>
-          <div class="kpi-card">
-            <span class="kpi-label">মোট বাজার খরচ <span>🛒</span></span>
-            <span class="kpi-value">${formatMoney(accounting.totalBazar)}</span>
-            <span class="kpi-sub">মিল রেট: ${formatMoney(accounting.mealRate)}</span>
-          </div>
-          <div class="kpi-card">
-            <span class="kpi-label">মোট ম্যানেজার খরচ (বাজার + বিল) <span>🧾</span></span>
-            <span class="kpi-value">${formatMoney(accounting.totalManagerExpenses)}</span>
-            <span class="kpi-sub">ম্যানেজারকে জমা: ${formatMoney(accounting.totalManagerDeposits)}</span>
+// ============================================================================
+// 8B. VIEW: UTILITIES & OPTIONAL KHALA EXPENSES (বিদ্যুৎ, গ্যাস ও মেস খরচ)
+// ============================================================================
+export function renderExpensesView(state) {
+  const { workspace, accounting } = state;
+  const mess = workspace.mess;
+  const isCurrentManager = canManageMess(state);
+  const memberMap = new Map(workspace.members.map((m) => [m.user_id, m]));
+  const hasKhala = Boolean(mess.has_khala);
+  const khalaMonthlyBill = Number(mess.khala_monthly_bill) || 0;
+
+  const visibleUtilityRows = workspace.fixedExpenses.filter((f) => {
+    if (f.category === 'বাসা ভাড়া') return false;
+    if (f.category === 'বুয়া / খালা বিল' && !hasKhala) return false;
+    return true;
+  });
+
+  return `
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">⚡ বিদ্যুৎ, গ্যাস, ইউটিলিটি ও খালার খরচ (ম্যানেজার হিসাব)</h2>
+          <p class="card-subtitle">বাজার খরচের সাথে এই খরচগুলো ম্যানেজার খাতে যুক্ত হবে এবং "ম্যানেজারকে জমা" থেকে সমন্বয় হবে।</p>
+        </div>
+        ${
+          isCurrentManager
+            ? `<button type="button" class="btn btn-primary btn-sm" data-open-modal="fixed">+ নতুন খরচ যোগ করুন</button>`
+            : ''
+        }
+      </div>
+
+      <!-- Khala Active / Inactive Control Box -->
+      <div style="border:1px solid ${hasKhala ? 'var(--primary)' : 'var(--border)'};border-radius:12px;padding:14px 16px;margin-bottom:16px;background:var(--surface-2);">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:${isCurrentManager ? '10px' : '0'};">
+          <div>
+            <strong>👩‍🍳 রান্নার খালার হিসাব:</strong>
+            ${
+              hasKhala
+                ? `<span class="badge badge-success" style="margin-left:6px;">✅ খালা আছে (অ্যাক্টিভ)</span>
+                   <span class="text-muted" style="font-size:0.86rem;margin-left:6px;">মাসিক বিল: <strong>${formatMoney(khalaMonthlyBill)}</strong></span>`
+                : `<span class="badge badge-muted" style="margin-left:6px;">🚫 খালা নাই (কোনো হিসাব নেই)</span>`
+            }
           </div>
         </div>
 
         ${
-          visibleUtilityRows.length || accounting.autoKhalaApplied
+          isCurrentManager
             ? `
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>তারিখ</th>
-                  <th>খরচের খাত</th>
-                  <th>বিবরণ</th>
-                  <th>ভাগের ধরন</th>
-                  <th class="num">টাকা</th>
-                  ${isCurrentManager ? '<th class="center">অ্যাকশন</th>' : ''}
-                </tr>
-              </thead>
-              <tbody>
-                ${
-                  accounting.autoKhalaApplied
-                    ? `
-                  <tr>
-                    <td>প্রতি মাস</td>
-                    <td><span class="badge badge-primary">👩‍🍳 খালার খরচ</span></td>
-                    <td><strong>মাসিক খালার বেতন (অটো যুক্ত)</strong></td>
-                    <td><span class="badge badge-primary">সবার সমান ভাগ (${accounting.activeMemberCount} জন)</span></td>
-                    <td class="num fw-700">${formatMoney(khalaMonthlyBill)}</td>
-                    ${isCurrentManager ? '<td class="center text-muted">উপরে এডিট</td>' : ''}
-                  </tr>
-                `
-                    : ''
-                }
-                ${visibleUtilityRows
-                  .map((f) => {
-                    const target = f.target_user_id ? memberMap.get(f.target_user_id) : null;
-                    return `
-                      <tr>
-                        <td style="white-space:nowrap;">${formatDateBn(f.expense_date)}</td>
-                        <td><span class="badge badge-info">${escapeHtml(f.category)}</span></td>
-                        <td>
-                          <div style="font-weight:600;">${escapeHtml(f.title)}</div>
-                          ${f.note ? `<div class="text-muted" style="font-size:0.8rem;">${escapeHtml(f.note)}</div>` : ''}
-                        </td>
-                        <td>
-                          ${
-                            f.split_type === 'individual'
-                              ? `<span class="badge badge-warning">ব্যক্তিগত: ${escapeHtml(target?.profile?.full_name || 'সদস্য')}</span>`
-                              : `<span class="badge badge-primary">সবার সমান ভাগ (${accounting.activeMemberCount} জন)</span>`
-                          }
-                        </td>
-                        <td class="num fw-700">${formatMoney(f.amount)}</td>
-                        ${
-                          isCurrentManager
-                            ? `<td class="center"><button type="button" class="btn btn-ghost btn-sm text-danger" data-delete-fixed="${escapeHtml(f.id)}" title="মুছুন">🗑️</button></td>`
-                            : ''
-                        }
-                      </tr>
-                    `;
-                  })
-                  .join('')}
-              </tbody>
-              <tfoot>
-                <tr>
-                  <td colspan="4">মোট ইউটিলিটি${hasKhala ? ' ও খালার' : ''} খরচ</td>
-                  <td class="num">${formatMoney(accounting.totalUtilityAndKhala)}</td>
-                  ${isCurrentManager ? '<td></td>' : ''}
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+          <form id="form-khala-settings" style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;">
+            <div style="display:flex;gap:14px;align-items:center;padding:8px 0;">
+              <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-weight:700;">
+                <input type="radio" name="hasKhala" value="true" ${hasKhala ? 'checked' : ''} /> ✅ খালা আছে
+              </label>
+              <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-weight:700;">
+                <input type="radio" name="hasKhala" value="false" ${!hasKhala ? 'checked' : ''} /> 🚫 খালা নাই (হিসাব থাকবে না)
+              </label>
+            </div>
+            <div class="form-group ${hasKhala ? '' : 'hidden'}" id="khala-bill-input-wrap" style="min-width:200px;">
+              <label class="form-label" for="input-khala-bill">মাসিক খালার খরচ (টাকা)</label>
+              <input class="form-input" id="input-khala-bill" name="khalaMonthlyBill" type="number" min="0" step="1" value="${khalaMonthlyBill}" placeholder="যেমন: 2500" />
+            </div>
+            <button type="submit" class="btn btn-secondary btn-sm">💾 খালার সেটিংস সেভ</button>
+          </form>
         `
-            : `<div class="empty-state"><div class="empty-state-icon">⚡</div>এই মাসে এখনো কোনো বিদ্যুৎ, গ্যাস বা ইউটিলিটি খরচ যোগ করা হয়নি।</div>`
+            : ''
         }
-      </section>
-    </div>
+      </div>
+
+      <div class="kpi-grid" style="margin-bottom:16px;">
+        <div class="kpi-card">
+          <span class="kpi-label">মোট ইউটিলিটি${hasKhala ? ' ও খালার খরচ' : ''} <span>⚡</span></span>
+          <span class="kpi-value">${formatMoney(accounting.totalUtilityAndKhala)}</span>
+          <span class="kpi-sub">জনপ্রতি সমান ভাগ: ${formatMoney(accounting.utilityEqualPerActive)}</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">মোট বাজার খরচ <span>🛒</span></span>
+          <span class="kpi-value">${formatMoney(accounting.totalBazar)}</span>
+          <span class="kpi-sub">মিল রেট: ${formatMoney(accounting.mealRate)}</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">মোট ম্যানেজার খরচ (বাজার + বিল) <span>🧾</span></span>
+          <span class="kpi-value">${formatMoney(accounting.totalManagerExpenses)}</span>
+          <span class="kpi-sub">ম্যানেজারকে জমা: ${formatMoney(accounting.totalManagerDeposits)}</span>
+        </div>
+      </div>
+
+      ${
+        visibleUtilityRows.length || accounting.autoKhalaApplied
+          ? `
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>তারিখ</th>
+                <th>খরচের খাত</th>
+                <th>বিবরণ</th>
+                <th>ভাগের ধরন</th>
+                <th class="num">টাকা</th>
+                ${isCurrentManager ? '<th class="center">অ্যাকশন</th>' : ''}
+              </tr>
+            </thead>
+            <tbody>
+              ${
+                accounting.autoKhalaApplied
+                  ? `
+                <tr>
+                  <td>প্রতি মাস</td>
+                  <td><span class="badge badge-primary">👩‍🍳 খালার খরচ</span></td>
+                  <td><strong>মাসিক খালার বেতন (অটো যুক্ত)</strong></td>
+                  <td><span class="badge badge-primary">সবার সমান ভাগ (${accounting.activeMemberCount} জন)</span></td>
+                  <td class="num fw-700">${formatMoney(khalaMonthlyBill)}</td>
+                  ${isCurrentManager ? '<td class="center text-muted">উপরে এডিট</td>' : ''}
+                </tr>
+              `
+                  : ''
+              }
+              ${visibleUtilityRows
+                .map((f) => {
+                  const target = f.target_user_id ? memberMap.get(f.target_user_id) : null;
+                  return `
+                    <tr>
+                      <td style="white-space:nowrap;">${formatDateBn(f.expense_date)}</td>
+                      <td><span class="badge badge-info">${escapeHtml(f.category)}</span></td>
+                      <td>
+                        <div style="font-weight:600;">${escapeHtml(f.title)}</div>
+                        ${f.note ? `<div class="text-muted" style="font-size:0.8rem;">${escapeHtml(f.note)}</div>` : ''}
+                      </td>
+                      <td>
+                        ${
+                          f.split_type === 'individual'
+                            ? `<span class="badge badge-warning">ব্যক্তিগত: ${escapeHtml(target?.profile?.full_name || 'সদস্য')}</span>`
+                            : `<span class="badge badge-primary">সবার সমান ভাগ (${accounting.activeMemberCount} জন)</span>`
+                        }
+                      </td>
+                      <td class="num fw-700">${formatMoney(f.amount)}</td>
+                      ${
+                        isCurrentManager
+                          ? `<td class="center"><button type="button" class="btn btn-ghost btn-sm text-danger" data-delete-fixed="${escapeHtml(f.id)}" title="মুছুন">🗑️</button></td>`
+                          : ''
+                      }
+                    </tr>
+                  `;
+                })
+                .join('')}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td colspan="4">মোট ইউটিলিটি${hasKhala ? ' ও খালার' : ''} খরচ</td>
+                <td class="num">${formatMoney(accounting.totalUtilityAndKhala)}</td>
+                ${isCurrentManager ? '<td></td>' : ''}
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      `
+          : `<div class="empty-state"><div class="empty-state-icon">⚡</div>এই মাসে এখনো কোনো বিদ্যুৎ, গ্যাস বা ইউটিলিটি খরচ যোগ করা হয়নি।</div>`
+      }
+    </section>
   `;
 }
 
@@ -2327,11 +2508,7 @@ export function renderMembersView(state) {
                       <td>${escapeHtml(m.profile?.home_district || '—')}</td>
                       <td>${escapeHtml(m.profile?.emergency_contact || '—')}</td>
                       <td class="num fw-700">
-                        ${
-                          accounting?.autoHouseRentApplied
-                            ? `${formatMoney(autoRentEach)} <span class="badge badge-primary" style="font-size:0.68rem;">অটো</span>`
-                            : formatMoney(m.seat_rent)
-                        }
+                        ${formatMoney(autoRentEach)} <span class="badge badge-primary" style="font-size:0.68rem;">সমান ভাগ</span>
                       </td>
                       ${
                         isCurrentManager

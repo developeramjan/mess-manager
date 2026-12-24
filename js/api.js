@@ -195,15 +195,9 @@ function buildInitialDemoDb() {
       { id: 'dp-10', mess_id: mess1.id, user_id: uMember5.id, month_key: curMonth, deposit_date: d(7), deposit_type: 'fixed', payment_method: 'ব্যাংক', amount: 5800, note: 'ভাড়া ও বিল' },
     ],
     fixed_expenses: [
-      { id: 'fx-1', mess_id: mess1.id, month_key: curMonth, category: 'বাসা ভাড়া', title: 'রুম ১০১ সিট এ ভাড়া', amount: 3500, split_type: 'individual', target_user_id: uManager.id, expense_date: d(5), note: '' },
-      { id: 'fx-2', mess_id: mess1.id, month_key: curMonth, category: 'বাসা ভাড়া', title: 'রুম ১০১ সিট বি ভাড়া', amount: 3500, split_type: 'individual', target_user_id: uMember2.id, expense_date: d(5), note: '' },
-      { id: 'fx-3', mess_id: mess1.id, month_key: curMonth, category: 'বাসা ভাড়া', title: 'রুম ১০২ সিট এ ভাড়া', amount: 3200, split_type: 'individual', target_user_id: uMember3.id, expense_date: d(5), note: '' },
-      { id: 'fx-4', mess_id: mess1.id, month_key: curMonth, category: 'বাসা ভাড়া', title: 'রুম ১০২ সিট বি ভাড়া', amount: 3200, split_type: 'individual', target_user_id: uMember4.id, expense_date: d(5), note: '' },
-      { id: 'fx-5', mess_id: mess1.id, month_key: curMonth, category: 'বাসা ভাড়া', title: 'রুম ১০৩ সিঙ্গেল রুম ভাড়া', amount: 4500, split_type: 'individual', target_user_id: uMember5.id, expense_date: d(5), note: '' },
       { id: 'fx-6', mess_id: mess1.id, month_key: curMonth, category: 'বিদ্যুৎ বিল', title: 'ডেসকো প্রিপেইড মিটার রিচার্জ', amount: 2250, split_type: 'equal', target_user_id: null, expense_date: d(6), note: 'সবার মাঝে সমান ভাগ' },
       { id: 'fx-7', mess_id: mess1.id, month_key: curMonth, category: 'গ্যাস বিল', title: 'লাইন গ্যাস বিল (২ চুলা)', amount: 1080, split_type: 'equal', target_user_id: null, expense_date: d(6), note: '' },
       { id: 'fx-8', mess_id: mess1.id, month_key: curMonth, category: 'ওয়াইফাই বিল', title: 'ব্রডব্যান্ড ২০ Mbps', amount: 1000, split_type: 'equal', target_user_id: null, expense_date: d(5), note: '' },
-      { id: 'fx-9', mess_id: mess1.id, month_key: curMonth, category: 'বুয়া / খালা বিল', title: 'রান্নার খালার বেতন', amount: 2500, split_type: 'equal', target_user_id: null, expense_date: d(5), note: '' },
       { id: 'fx-10', mess_id: mess1.id, month_key: curMonth, category: 'ময়লা ও সার্ভিস', title: 'ময়লা ও পানির ফিল্টার সার্ভিস', amount: 450, split_type: 'equal', target_user_id: null, expense_date: d(7), note: '' },
     ],
     notifications: [
@@ -873,100 +867,6 @@ export async function saveDailyMealsBatch(messId, monthKey, mealDate, entries, a
   return true;
 }
 
-export async function memberSetMealOff({
-  messId,
-  startDate,
-  endDate = null,
-  offBreakfast = true,
-  offLunch = true,
-  offDinner = true,
-  reason = '',
-}) {
-  const today = getTodayDhakaDate();
-  if (!startDate || startDate <= today) {
-    throw new Error('চলমান দিন বা অতীতের তারিখের মিল বন্ধ করা যাবে না। অন্তত ১ দিন আগে (আগামীকাল বা তার পরের তারিখের জন্য) জানাতে হবে।');
-  }
-  const end = endDate || startDate;
-  if (end < startDate) {
-    throw new Error('শেষ তারিখ শুরুর তারিখের আগে হতে পারবে না।');
-  }
-
-  if (demoActive) {
-    const db = ensureDemoDb();
-    const user = getDemoCurrentUser(db);
-    const anyOff = Boolean(offBreakfast || offLunch || offDinner);
-    let dt = startDate;
-    let count = 0;
-    const slots = [offBreakfast ? 'সকাল' : '', offLunch ? 'দুপুর' : '', offDinner ? 'রাত' : ''].filter(Boolean).join(', ');
-    const noteText = anyOff ? `মিল বন্ধ (${slots})${reason ? ': ' + reason : ''}` : '';
-
-    while (dt <= end && count < 31) {
-      count += 1;
-      const idx = db.meals.findIndex((m) => m.mess_id === messId && m.user_id === user.id && m.meal_date === dt);
-      if (anyOff) {
-        const prev = idx >= 0 ? db.meals[idx] : { breakfast: 0, lunch: 0, dinner: 0, guest_meal: 0 };
-        const rec = {
-          id: idx >= 0 ? prev.id : makeId('meal'),
-          mess_id: messId,
-          user_id: user.id,
-          meal_date: dt,
-          month_key: dt.slice(0, 7),
-          breakfast: offBreakfast ? 0 : prev.breakfast,
-          lunch: offLunch ? 0 : prev.lunch,
-          dinner: offDinner ? 0 : prev.dinner,
-          guest_meal: prev.guest_meal || 0,
-          is_member_off: true,
-          off_breakfast: Boolean(offBreakfast),
-          off_lunch: Boolean(offLunch),
-          off_dinner: Boolean(offDinner),
-          off_reason: reason.trim(),
-          note: noteText,
-        };
-        if (idx >= 0) db.meals[idx] = rec;
-        else db.meals.push(rec);
-      } else if (idx >= 0) {
-        const cur = db.meals[idx];
-        cur.is_member_off = false;
-        cur.off_breakfast = false;
-        cur.off_lunch = false;
-        cur.off_dinner = false;
-        cur.off_reason = '';
-        cur.note = '';
-        if (!cur.breakfast && !cur.lunch && !cur.dinner && !cur.guest_meal) {
-          db.meals.splice(idx, 1);
-        }
-      }
-      dt = addDays(dt, 1);
-    }
-    db.notifications.unshift({
-      id: makeId('nt'),
-      mess_id: messId,
-      title: anyOff ? 'মিল বন্ধের নোটিশ' : 'মিল পুনরায় চালু',
-      message: `${user.full_name} ${startDate === end ? startDate : `${startDate} থেকে ${end}`} তারিখের ${anyOff ? `(${slots}) মিল বন্ধ রেখেছেন।` : 'মিল পুনরায় চালু করেছেন।'}`,
-      priority: 'normal',
-      is_pinned: false,
-      is_system: true,
-      created_by: user.id,
-      created_at: new Date().toISOString(),
-    });
-    saveDemoDb(db);
-    return { updated_days: count, is_off: anyOff };
-  }
-
-  const sb = await getSupabase();
-  const { data, error } = await sb.rpc('member_set_meal_off', {
-    p_mess_id: messId,
-    p_start_date: startDate,
-    p_end_date: end,
-    p_off_breakfast: Boolean(offBreakfast),
-    p_off_lunch: Boolean(offLunch),
-    p_off_dinner: Boolean(offDinner),
-    p_reason: reason.trim(),
-  });
-  if (error) throw error;
-  return data;
-}
-
 export async function memberReopenMeals(messId, dates = []) {
   const today = getTodayDhakaDate();
   const cleanDates = [...new Set(dates)].filter((d) => d && d > today).sort();
@@ -1327,20 +1227,6 @@ export async function addFixedExpense(payload) {
   const { data, error } = await sb.from('fixed_expenses').insert(payload).select().single();
   if (error) throw error;
   return data;
-}
-
-export async function addFixedExpensesBatch(rows) {
-  if (demoActive) {
-    const db = ensureDemoDb();
-    for (const r of rows) {
-      db.fixed_expenses.unshift({ id: makeId('fx'), ...r, created_at: new Date().toISOString() });
-    }
-    saveDemoDb(db);
-    return;
-  }
-  const sb = await getSupabase();
-  const { error } = await sb.from('fixed_expenses').insert(rows);
-  if (error) throw error;
 }
 
 export async function deleteFixedExpense(id) {

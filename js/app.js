@@ -4,7 +4,6 @@ import {
   addBazarExpense,
   addDeposit,
   addFixedExpense,
-  addFixedExpensesBatch,
   adminFetchAllMesses,
   adminReviewMess,
   assignMonthlyManager,
@@ -27,7 +26,6 @@ import {
   markNotificationsRead,
   memberCancelMealOffRequest,
   memberReopenMeals,
-  memberSetMealOff,
   memberSubmitDailyMeal,
   memberSubmitMealOffRequest,
   registerMess,
@@ -47,9 +45,10 @@ import {
   renderAppShell,
   renderAuthScreen,
   renderBazarView,
-  renderBillsView,
   renderDashboardView,
   renderDepositsView,
+  renderExpensesView,
+  renderHouseRentView,
   renderManagersView,
   renderMealsView,
   renderMembersView,
@@ -90,6 +89,7 @@ const state = {
   mealTab: 'daily', // 'daily' | 'submit' | 'off' | 'approvals' | 'matrix'
   liveMealDay: 'today', // 'today' | 'tomorrow'
   noticeBoardTab: 'all', // 'all' | 'members' | 'meals' | 'money' | 'bazar' | 'general'
+  depositFilter: 'all', // 'all' | 'meal' | 'fixed'
   activeView: 'dashboard',
   forceOnboarding: false,
   activeMessesDirectory: [],
@@ -170,8 +170,13 @@ document.getElementById('demo-banner')?.addEventListener('click', async (e) => {
   if (roleBtn) {
     switchDemoRole(roleBtn.dataset.demoRole);
     state.forceOnboarding = false;
-    if (roleBtn.dataset.demoRole === 'admin') state.activeView = 'admin';
-    else if (state.activeView === 'admin') state.activeView = 'dashboard';
+    if (roleBtn.dataset.demoRole === 'admin') {
+      state.activeView = 'admin';
+      state.activeMessId = null;
+      state.workspace = null;
+    } else if (state.activeView === 'admin') {
+      state.activeView = 'dashboard';
+    }
     await bootstrapApp();
     showToast(`ডেমো রোল পরিবর্তিত: ${roleBtn.textContent}`, 'info');
     return;
@@ -332,8 +337,12 @@ function render() {
       case 'deposits':
         viewHtml = renderDepositsView(state);
         break;
+      case 'rent':
+        viewHtml = renderHouseRentView(state);
+        break;
+      case 'expenses':
       case 'bills':
-        viewHtml = renderBillsView(state);
+        viewHtml = renderExpensesView(state);
         break;
       case 'summary':
         viewHtml = renderSummaryView(state);
@@ -557,6 +566,7 @@ function openActionModal(type, extraId = null) {
       `
     );
   } else if (type === 'deposit') {
+    const preType = extraId === 'fixed' ? 'fixed' : 'meal';
     openModal(
       '💵 সদস্যের টাকা জমা যোগ করুন',
       `
@@ -574,8 +584,8 @@ function openActionModal(type, extraId = null) {
         <div class="form-group">
           <label class="form-label">জমার খাত *</label>
           <select class="form-select" name="deposit_type" required>
-            <option value="meal">ম্যানেজারকে জমা</option>
-            <option value="fixed">বাসা ভাড়া</option>
+            <option value="meal" ${preType === 'meal' ? 'selected' : ''}>ম্যানেজারকে জমা</option>
+            <option value="fixed" ${preType === 'fixed' ? 'selected' : ''}>বাসা ভাড়া</option>
           </select>
         </div>
         <div class="form-group">
@@ -803,10 +813,6 @@ function openActionModal(type, extraId = null) {
           <input class="form-input" name="roomNo" placeholder="যেমন: রুম ১০২ (সিট বি)" />
         </div>
         <div class="form-group">
-          <label class="form-label">মাসিক সিট ভাড়া (টাকা)</label>
-          <input class="form-input" type="number" min="0" step="1" name="seatRent" value="0" placeholder="যেমন: 3500" />
-        </div>
-        <div class="form-group">
           <label class="form-label">রক্তের গ্রুপ (ঐচ্ছিক)</label>
           <select class="form-select" name="bloodGroup">
             ${['', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']
@@ -842,7 +848,6 @@ function openActionModal(type, extraId = null) {
         <input class="form-input" data-bf="fullName" placeholder="সদস্য ${idx + 1} এর নাম *" />
         <input class="form-input" data-bf="phone" placeholder="মোবাইল" />
         <input class="form-input" data-bf="roomNo" placeholder="রুম/সিট" />
-        <input class="form-input" data-bf="seatRent" type="number" min="0" placeholder="সিট ভাড়া" />
         <button type="button" class="btn btn-ghost btn-sm text-danger" data-remove-bulk-row title="সারি মুছুন">✕</button>
       </div>
     `;
@@ -850,7 +855,7 @@ function openActionModal(type, extraId = null) {
       `👥 একসাথে একাধিক সদস্য যোগ করুন (খালি সিট: ${avail} টি)`,
       `
       <p class="text-muted" style="margin:0 0 12px;font-size:0.86rem;">
-        আপনার মেসের সব সদস্যের নাম, মোবাইল, রুম ও সিট ভাড়া লিখে এক ক্লিকে যুক্ত করুন। সর্বোচ্চ <strong>${avail} জন</strong> যোগ করা যাবে।
+        আপনার মেসের সব সদস্যের নাম, মোবাইল ও রুম লিখে এক ক্লিকে যুক্ত করুন (বাসা ভাড়া সবার মাঝে অটোমেটিক সমান ভাগ হবে)। সর্বোচ্চ <strong>${avail} জন</strong> যোগ করা যাবে।
       </p>
       <form id="modal-form-bulk-members" data-max-seats="${avail}" class="stack" style="gap:10px;">
         <div id="bulk-rows-container" class="stack" style="gap:8px;">
@@ -915,10 +920,6 @@ function openActionModal(type, extraId = null) {
           <input class="form-input" name="room_no" value="${escapeHtml(m.room_no || '')}" placeholder="যেমন: রুম ১০১ (সিট এ)" />
         </div>
         <div class="form-group">
-          <label class="form-label">মাসিক সিট ভাড়া (টাকা)</label>
-          <input class="form-input" type="number" min="0" step="1" name="seat_rent" value="${Number(m.seat_rent) || 0}" />
-        </div>
-        <div class="form-group full">
           <label class="form-label">সদস্য স্ট্যাটাস</label>
           <select class="form-select" name="status">
             <option value="active" ${m.status === 'active' ? 'selected' : ''}>অ্যাক্টিভ সদস্য</option>
@@ -1318,7 +1319,6 @@ function bindModalFormHandlers() {
         <input class="form-input" data-bf="fullName" placeholder="সদস্য ${count + 1} এর নাম *" />
         <input class="form-input" data-bf="phone" placeholder="মোবাইল" />
         <input class="form-input" data-bf="roomNo" placeholder="রুম/সিট" />
-        <input class="form-input" data-bf="seatRent" type="number" min="0" placeholder="সিট ভাড়া" />
         <button type="button" class="btn btn-ghost btn-sm text-danger" data-remove-bulk-row title="সারি মুছুন">✕</button>
       `;
       container.appendChild(div);
@@ -1469,11 +1469,14 @@ function bindGlobalEvents() {
   });
   backdrop?.addEventListener('click', closeDrawer);
 
-  // Navigation items
+  // Navigation items (including deposit sub-menu filter)
   document.querySelectorAll('[data-nav]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const target = btn.dataset.nav;
       state.activeView = target;
+      if (btn.dataset.depositFilter) {
+        state.depositFilter = btn.dataset.depositFilter;
+      }
       state.forceOnboarding = false;
       closeDrawer();
       if (target === 'admin' && state.isSuperAdmin) {
@@ -1482,6 +1485,14 @@ function bindGlobalEvents() {
         state.accounting = null;
         state.adminMesses = await adminFetchAllMesses();
       }
+      render();
+    });
+  });
+
+  // In-page deposit filter tabs
+  document.querySelectorAll('[data-deposit-filter-btn]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.depositFilter = btn.dataset.depositFilterBtn;
       render();
     });
   });
@@ -1597,7 +1608,10 @@ function bindGlobalEvents() {
   // Action Modals
   document.querySelectorAll('[data-open-modal]').forEach((btn) => {
     btn.addEventListener('click', () =>
-      openActionModal(btn.dataset.openModal, btn.dataset.noticeDefaultCat || null)
+      openActionModal(
+        btn.dataset.openModal,
+        btn.dataset.modalExtra || btn.dataset.noticeDefaultCat || null
+      )
     );
   });
   document.querySelectorAll('[data-edit-member]').forEach((btn) => {
