@@ -573,9 +573,9 @@ function openActionModal(type, extraId = null) {
         </div>
         <div class="form-group">
           <label class="form-label">জমার খাত *</label>
-          <select class="form-select" name="deposit_type">
-            <option value="meal">মিল জমা (খাবার খরচ)</option>
-            <option value="fixed">ভাড়া ও ইউটিলিটি বিল জমা</option>
+          <select class="form-select" name="deposit_type" required>
+            <option value="meal">ম্যানেজারকে জমা</option>
+            <option value="fixed">বাসা ভাড়া</option>
           </select>
         </div>
         <div class="form-group">
@@ -1985,8 +1985,8 @@ function bindGlobalEvents() {
   document.getElementById('btn-print-sheet')?.addEventListener('click', () => window.print());
   document.getElementById('btn-export-csv')?.addEventListener('click', () => {
     const headers = [
-      'সদস্য', 'রুম', 'মোট মিল', 'মিল রেট', 'মিল খরচ', 'মিল জমা', 'মিল ব্যালেন্স',
-      'ভাড়া ও ইউটিলিটি', 'বিল জমা', 'চূড়ান্ত ব্যালেন্স',
+      'সদস্য', 'রুম', 'মোট মিল', 'মিল রেট', 'মিল খরচ', 'ম্যানেজারকে জমা', 'মিল ব্যালেন্স',
+      'ভাড়া ও ইউটিলিটি', 'বাসা ভাড়া জমা', 'চূড়ান্ত ব্যালেন্স',
     ];
     const rows = state.accounting.memberRows.map((r) => [
       r.name,

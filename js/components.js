@@ -826,9 +826,9 @@ export function renderDashboardView(state) {
         <span class="kpi-sub">প্রতি মিল গড় খরচ</span>
       </div>
       <div class="kpi-card">
-        <span class="kpi-label">মোট মিল জমা <span>💵</span></span>
+        <span class="kpi-label">ম্যানেজারকে জমা <span>💵</span></span>
         <span class="kpi-value">${formatMoney(accounting.totalMealDeposits)}</span>
-        <span class="kpi-sub">মিল ক্যাশ হাতে: <strong class="${accounting.mealCashInHand >= 0 ? 'text-success' : 'text-danger'}">${formatMoney(accounting.mealCashInHand)}</strong></span>
+        <span class="kpi-sub">হাতে ক্যাশ (জমা − বাজার): <strong class="${accounting.mealCashInHand >= 0 ? 'text-success' : 'text-danger'}">${formatMoney(accounting.mealCashInHand)}</strong></span>
       </div>
       <div class="kpi-card">
         <span class="kpi-label">মোট ভাড়া ও ইউটিলিটি <span>🏠</span></span>
@@ -897,10 +897,10 @@ export function renderDashboardView(state) {
                 <tbody>
                   <tr><td>আমার মোট মিল</td><td class="num fw-700">${formatMeal(myRow.mealsCount)} টি</td></tr>
                   <tr><td>মিল খরচ (${formatMeal(myRow.mealsCount)} × ${formatMoney(accounting.mealRate)})</td><td class="num">${formatMoney(myRow.mealCost)}</td></tr>
-                  <tr><td>আমার মিল জমা</td><td class="num text-success">${formatMoney(myRow.mealDeposit)}</td></tr>
+                  <tr><td>ম্যানেজারকে জমা</td><td class="num text-success">${formatMoney(myRow.mealDeposit)}</td></tr>
                   <tr><td>মিল ব্যালেন্স (+/-)</td><td class="num fw-700 ${myRow.mealBalance >= -0.01 ? 'text-success' : 'text-danger'}">${formatMoney(myRow.mealBalance, true)}</td></tr>
-                  <tr><td>ভাড়া ও ইউটিলিটি শেয়ার</td><td class="num">${formatMoney(myRow.totalFixedShare)}</td></tr>
-                  <tr><td>বিল/ভাড়া জমা</td><td class="num text-success">${formatMoney(myRow.fixedDeposit)}</td></tr>
+                  <tr><td>বাসা ভাড়া ও ইউটিলিটি শেয়ার</td><td class="num">${formatMoney(myRow.totalFixedShare)}</td></tr>
+                  <tr><td>বাসা ভাড়া জমা</td><td class="num text-success">${formatMoney(myRow.fixedDeposit)}</td></tr>
                   <tr><td>বিল ব্যালেন্স (+/-)</td><td class="num fw-700 ${myRow.fixedBalance >= -0.01 ? 'text-success' : 'text-danger'}">${formatMoney(myRow.fixedBalance, true)}</td></tr>
                 </tbody>
                 <tfoot>
@@ -1742,11 +1742,11 @@ export function renderDepositsView(state) {
   return `
     <div class="kpi-grid">
       <div class="kpi-card">
-        <span class="kpi-label">মোট মিল জমা <span>🍛</span></span>
+        <span class="kpi-label">ম্যানেজারকে জমা <span>🤝</span></span>
         <span class="kpi-value text-success">${formatMoney(accounting.totalMealDeposits)}</span>
       </div>
       <div class="kpi-card">
-        <span class="kpi-label">মোট ভাড়া ও বিল জমা <span>🏠</span></span>
+        <span class="kpi-label">বাসা ভাড়া জমা <span>🏠</span></span>
         <span class="kpi-value text-success">${formatMoney(accounting.totalFixedDeposits)}</span>
       </div>
       <div class="kpi-card">
@@ -1759,7 +1759,7 @@ export function renderDepositsView(state) {
       <div class="card-header">
         <div>
           <h2 class="card-title">💵 সদস্যদের টাকা জমার ইতিহাস</h2>
-          <p class="card-subtitle">মিলের টাকা ও বাসা ভাড়া/বিলের টাকা আলাদাভাবে রেকর্ড করা আছে।</p>
+          <p class="card-subtitle">শুধুমাত্র ২টি খাত: <strong>ম্যানেজারকে জমা</strong> এবং <strong>বাসা ভাড়া</strong>।</p>
         </div>
         ${
           isCurrentManager
@@ -1793,7 +1793,7 @@ export function renderDepositsView(state) {
                     <tr>
                       <td style="white-space:nowrap;">${formatDateBn(d.deposit_date)}</td>
                       <td style="font-weight:600;">${escapeHtml(mem?.profile?.full_name || 'সদস্য')}</td>
-                      <td><span class="badge ${isMeal ? 'badge-primary' : 'badge-info'}">${isMeal ? 'মিল জমা' : 'ভাড়া ও বিল জমা'}</span></td>
+                      <td><span class="badge ${isMeal ? 'badge-primary' : 'badge-info'}">${isMeal ? 'ম্যানেজারকে জমা' : 'বাসা ভাড়া'}</span></td>
                       <td>${escapeHtml(d.payment_method)}</td>
                       <td class="text-muted">${escapeHtml(d.note || '—')}</td>
                       <td class="num fw-700 text-success">${formatMoney(d.amount)}</td>
@@ -2013,10 +2013,10 @@ export function renderSummaryView(state) {
               <th>সদস্য</th>
               <th class="num">মোট মিল</th>
               <th class="num">মিল খরচ</th>
-              <th class="num">মিল জমা</th>
+              <th class="num">ম্যানেজারকে জমা</th>
               <th class="num">মিল (+/-)</th>
               <th class="num">ভাড়া ও বিল</th>
-              <th class="num">বিল জমা</th>
+              <th class="num">বাসা ভাড়া জমা</th>
               <th class="num">চূড়ান্ত ব্যালেন্স</th>
               <th class="center">অবস্থা</th>
             </tr>
