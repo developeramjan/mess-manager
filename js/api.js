@@ -1,5 +1,5 @@
 import { getSupabase } from './supabaseClient.js';
-import { addMonths, getCurrentDhakaMonth, getTodayDhakaDate } from './utils.js';
+import { addDays, addMonths, getCurrentDhakaMonth, getTodayDhakaDate } from './utils.js';
 import { resolveEffectiveManagerId } from './calculations.js';
 
 // ============================================================================
@@ -675,6 +675,10 @@ export async function fetchMessWorkspaceData(messId, monthKey, userId) {
       .sort((a, b) => Number(b.is_pinned) - Number(a.is_pinned) || b.created_at.localeCompare(a.created_at));
 
     const curMonth = getCurrentDhakaMonth();
+    const today = getTodayDhakaDate();
+    const upcomingMealOffs = db.meals
+      .filter((m) => m.mess_id === messId && m.is_member_off && m.meal_date >= today)
+      .sort((a, b) => a.meal_date.localeCompare(b.meal_date));
     const currentManagerId = resolveEffectiveManagerId(monthlyManagers, mess, curMonth, members);
     const selectedMonthManagerId = resolveEffectiveManagerId(monthlyManagers, mess, monthKey, members);
 
@@ -685,6 +689,7 @@ export async function fetchMessWorkspaceData(messId, monthKey, userId) {
       currentManagerId,
       selectedMonthManagerId,
       meals,
+      upcomingMealOffs,
       bazar,
       deposits,
       fixedExpenses,
@@ -693,11 +698,13 @@ export async function fetchMessWorkspaceData(messId, monthKey, userId) {
   }
 
   const sb = await getSupabase();
+  const today = getTodayDhakaDate();
   const [
     messRes,
     membersRes,
     managersRes,
     mealsRes,
+    upcomingOffsRes,
     bazarRes,
     depositsRes,
     fixedRes,
@@ -708,6 +715,7 @@ export async function fetchMessWorkspaceData(messId, monthKey, userId) {
     sb.from('mess_members').select('*, profile:profiles(*)').eq('mess_id', messId).order('joined_at', { ascending: true }),
     sb.from('monthly_managers').select('*, manager:profiles!monthly_managers_manager_user_id_fkey(id, full_name, email, avatar_url), assigner:profiles!monthly_managers_assigned_by_fkey(id, full_name)').eq('mess_id', messId).order('month_key', { ascending: false }),
     sb.from('meals').select('*').eq('mess_id', messId).eq('month_key', monthKey),
+    sb.from('meals').select('*').eq('mess_id', messId).eq('is_member_off', true).gte('meal_date', today).order('meal_date', { ascending: true }),
     sb.from('bazar_expenses').select('*').eq('mess_id', messId).eq('month_key', monthKey).order('expense_date', { ascending: false }).order('created_at', { ascending: false }),
     sb.from('deposits').select('*').eq('mess_id', messId).eq('month_key', monthKey).order('deposit_date', { ascending: false }).order('created_at', { ascending: false }),
     sb.from('fixed_expenses').select('*').eq('mess_id', messId).eq('month_key', monthKey).order('expense_date', { ascending: false }).order('created_at', { ascending: false }),
@@ -715,7 +723,7 @@ export async function fetchMessWorkspaceData(messId, monthKey, userId) {
     sb.from('notification_reads').select('notification_id').eq('user_id', userId),
   ]);
 
-  const firstErr = [messRes, membersRes, managersRes, mealsRes, bazarRes, depositsRes, fixedRes, noticesRes, readsRes].find((r) => r.error)?.error;
+  const firstErr = [messRes, membersRes, managersRes, mealsRes, upcomingOffsRes, bazarRes, depositsRes, fixedRes, noticesRes, readsRes].find((r) => r.error)?.error;
   if (firstErr) throw firstErr;
 
   const readSet = new Set((readsRes.data || []).map((r) => r.notification_id));
@@ -736,6 +744,7 @@ export async function fetchMessWorkspaceData(messId, monthKey, userId) {
     currentManagerId: resolveEffectiveManagerId(monthlyManagers, mess, curMonth, members),
     selectedMonthManagerId: resolveEffectiveManagerId(monthlyManagers, mess, monthKey, members),
     meals: mealsRes.data || [],
+    upcomingMealOffs: upcomingOffsRes.data || [],
     bazar: bazarRes.data || [],
     deposits: depositsRes.data || [],
     fixedExpenses: fixedRes.data || [],
@@ -793,6 +802,100 @@ export async function saveDailyMealsBatch(messId, monthKey, mealDate, entries, a
     .upsert(payload, { onConflict: 'mess_id,user_id,meal_date' });
   if (error) throw error;
   return true;
+}
+
+export async function memberSetMealOff({
+  messId,
+  startDate,
+  endDate = null,
+  offBreakfast = true,
+  offLunch = true,
+  offDinner = true,
+  reason = '',
+}) {
+  const today = getTodayDhakaDate();
+  if (!startDate || startDate <= today) {
+    throw new Error('চলমান দিন বা অতীতের তারিখের মিল বন্ধ করা যাবে না। অন্তত ১ দিন আগে (আগামীকাল বা তার পরের তারিখের জন্য) জানাতে হবে।');
+  }
+  const end = endDate || startDate;
+  if (end < startDate) {
+    throw new Error('শেষ তারিখ শুরুর তারিখের আগে হতে পারবে না।');
+  }
+
+  if (demoActive) {
+    const db = ensureDemoDb();
+    const user = getDemoCurrentUser(db);
+    const anyOff = Boolean(offBreakfast || offLunch || offDinner);
+    let dt = startDate;
+    let count = 0;
+    const slots = [offBreakfast ? 'সকাল' : '', offLunch ? 'দুপুর' : '', offDinner ? 'রাত' : ''].filter(Boolean).join(', ');
+    const noteText = anyOff ? `মিল বন্ধ (${slots})${reason ? ': ' + reason : ''}` : '';
+
+    while (dt <= end && count < 31) {
+      count += 1;
+      const idx = db.meals.findIndex((m) => m.mess_id === messId && m.user_id === user.id && m.meal_date === dt);
+      if (anyOff) {
+        const prev = idx >= 0 ? db.meals[idx] : { breakfast: 0, lunch: 0, dinner: 0, guest_meal: 0 };
+        const rec = {
+          id: idx >= 0 ? prev.id : makeId('meal'),
+          mess_id: messId,
+          user_id: user.id,
+          meal_date: dt,
+          month_key: dt.slice(0, 7),
+          breakfast: offBreakfast ? 0 : prev.breakfast,
+          lunch: offLunch ? 0 : prev.lunch,
+          dinner: offDinner ? 0 : prev.dinner,
+          guest_meal: prev.guest_meal || 0,
+          is_member_off: true,
+          off_breakfast: Boolean(offBreakfast),
+          off_lunch: Boolean(offLunch),
+          off_dinner: Boolean(offDinner),
+          off_reason: reason.trim(),
+          note: noteText,
+        };
+        if (idx >= 0) db.meals[idx] = rec;
+        else db.meals.push(rec);
+      } else if (idx >= 0) {
+        const cur = db.meals[idx];
+        cur.is_member_off = false;
+        cur.off_breakfast = false;
+        cur.off_lunch = false;
+        cur.off_dinner = false;
+        cur.off_reason = '';
+        cur.note = '';
+        if (!cur.breakfast && !cur.lunch && !cur.dinner && !cur.guest_meal) {
+          db.meals.splice(idx, 1);
+        }
+      }
+      dt = addDays(dt, 1);
+    }
+    db.notifications.unshift({
+      id: makeId('nt'),
+      mess_id: messId,
+      title: anyOff ? 'মিল বন্ধের নোটিশ' : 'মিল পুনরায় চালু',
+      message: `${user.full_name} ${startDate === end ? startDate : `${startDate} থেকে ${end}`} তারিখের ${anyOff ? `(${slots}) মিল বন্ধ রেখেছেন।` : 'মিল পুনরায় চালু করেছেন।'}`,
+      priority: 'normal',
+      is_pinned: false,
+      is_system: true,
+      created_by: user.id,
+      created_at: new Date().toISOString(),
+    });
+    saveDemoDb(db);
+    return { updated_days: count, is_off: anyOff };
+  }
+
+  const sb = await getSupabase();
+  const { data, error } = await sb.rpc('member_set_meal_off', {
+    p_mess_id: messId,
+    p_start_date: startDate,
+    p_end_date: end,
+    p_off_breakfast: Boolean(offBreakfast),
+    p_off_lunch: Boolean(offLunch),
+    p_off_dinner: Boolean(offDinner),
+    p_reason: reason.trim(),
+  });
+  if (error) throw error;
+  return data;
 }
 
 // --- BAZAR ---

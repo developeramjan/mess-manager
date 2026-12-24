@@ -61,6 +61,19 @@ export function getTodayDhakaDate() {
   return `${y}-${m}-${d}`;
 }
 
+export function addDays(dateStr, delta) {
+  const [y, m, d] = String(dateStr).slice(0, 10).split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + delta));
+  const yy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getUTCDate()).padStart(2, '0');
+  return `${yy}-${mm}-${dd}`;
+}
+
+export function getTomorrowDhakaDate() {
+  return addDays(getTodayDhakaDate(), 1);
+}
+
 export function addMonths(monthKey, delta) {
   const [yearStr, monthStr] = monthKey.split('-');
   const d = new Date(Date.UTC(Number(yearStr), Number(monthStr) - 1 + delta, 1));

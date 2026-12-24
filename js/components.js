@@ -13,6 +13,8 @@ import {
   getMonthOptions,
   getPriorityMeta,
   getStatusBadge,
+  getTodayDhakaDate,
+  getTomorrowDhakaDate,
 } from './utils.js';
 
 function renderAvatar(profile, small = false) {
@@ -664,6 +666,11 @@ export function renderDashboardView(state) {
 
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         ${
+          !isSuperAdmin
+            ? `<button type="button" class="btn btn-secondary btn-sm" data-open-modal="meal-off">🔕 আমার মিল বন্ধ করুন</button>`
+            : ''
+        }
+        ${
           canManage
             ? `
           <button type="button" class="btn btn-primary btn-sm" data-nav="meals">+ আজকের মিল</button>
@@ -847,12 +854,24 @@ export function renderDashboardView(state) {
 }
 
 // ============================================================================
-// 5. VIEW: DAILY MEALS & MONTHLY MATRIX
+// 5. VIEW: DAILY MEALS, MONTHLY MATRIX & ADVANCE MEAL-OFF
 // ============================================================================
+function formatOffSlots(rec) {
+  const parts = [];
+  if (rec.off_breakfast) parts.push('সকাল');
+  if (rec.off_lunch) parts.push('দুপুর');
+  if (rec.off_dinner) parts.push('রাত');
+  return parts.length === 3 ? 'পুরো দিন' : parts.join(', ');
+}
+
 export function renderMealsView(state) {
-  const { workspace, selectedMonth, selectedMealDate, mealTab } = state;
+  const { workspace, selectedMonth, selectedMealDate, mealTab, profile, isSuperAdmin } = state;
   const isCurrentManager = canManageMess(state);
   const activeMembers = workspace.members.filter((m) => m.status === 'active');
+  const memberMap = new Map(workspace.members.map((m) => [m.user_id, m]));
+  const today = getTodayDhakaDate();
+  const tomorrow = getTomorrowDhakaDate();
+  const upcomingOffs = workspace.upcomingMealOffs || [];
 
   // Map existing meals for selectedMealDate
   const dayMealsMap = new Map();
@@ -884,14 +903,14 @@ export function renderMealsView(state) {
       <div class="card-header">
         <div>
           <h2 class="card-title">🍛 দৈনিক মিল এন্ট্রি ও তালিকা</h2>
-          <p class="card-subtitle">সকাল (০.৫/১), দুপুর, রাত ও গেস্ট মিল একসাথে হিসাব রাখুন।</p>
+          <p class="card-subtitle">সকাল (০.৫/১), দুপুর, রাত ও গেস্ট মিল একসাথে হিসাব রাখুন। আগে থেকে মিল বন্ধ জানানো থাকলে লাল ব্যাজে দেখাবে।</p>
         </div>
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
           <label class="form-label" for="meal-date-picker" style="margin:0;">তারিখ:</label>
           <input type="date" id="meal-date-picker" class="form-input" style="width:auto;" value="${escapeHtml(selectedMealDate)}" min="${selectedMonth}-01" max="${days[days.length - 1]}" />
           ${
             isCurrentManager
-              ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-fill-default-meals">⚡ সবার স্ট্যান্ডার্ড মিল (0.5 / 1 / 1)</button>`
+              ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-fill-default-meals">⚡ সবার স্ট্যান্ডার্ড মিল (বন্ধ বাদে)</button>`
               : ''
           }
         </div>
@@ -914,27 +933,41 @@ export function renderMealsView(state) {
             <tbody>
               ${activeMembers
                 .map((m) => {
-                  const rec = dayMealsMap.get(m.user_id) || { breakfast: 0, lunch: 0, dinner: 0, guest_meal: 0, note: '' };
+                  const rec = dayMealsMap.get(m.user_id) || {
+                    breakfast: 0,
+                    lunch: 0,
+                    dinner: 0,
+                    guest_meal: 0,
+                    note: '',
+                    is_member_off: false,
+                    off_breakfast: false,
+                    off_lunch: false,
+                    off_dinner: false,
+                  };
                   const rowSum =
                     (Number(rec.breakfast) || 0) +
                     (Number(rec.lunch) || 0) +
                     (Number(rec.dinner) || 0) +
                     (Number(rec.guest_meal) || 0);
                   const dis = isCurrentManager ? '' : 'disabled';
+                  const offStyle = 'border-color:var(--danger);background:var(--danger-bg);';
                   return `
                     <tr data-meal-row="${escapeHtml(m.user_id)}">
                       <td>
                         <div class="user-chip">
                           ${renderAvatar(m.profile, true)}
                           <div>
-                            <div style="font-weight:600;">${escapeHtml(m.profile?.full_name || 'সদস্য')}</div>
+                            <div style="font-weight:600;">
+                              ${escapeHtml(m.profile?.full_name || 'সদস্য')}
+                              ${rec.is_member_off ? `<span class="badge badge-danger" style="margin-left:4px;">🔕 বন্ধ (${escapeHtml(formatOffSlots(rec))})</span>` : ''}
+                            </div>
                             <div class="text-muted" style="font-size:0.76rem;">${escapeHtml(m.room_no || '')}</div>
                           </div>
                         </div>
                       </td>
-                      <td class="center"><input type="number" step="0.5" min="0" max="20" class="meal-num-input" data-field="breakfast" value="${rec.breakfast}" ${dis} /></td>
-                      <td class="center"><input type="number" step="0.5" min="0" max="20" class="meal-num-input" data-field="lunch" value="${rec.lunch}" ${dis} /></td>
-                      <td class="center"><input type="number" step="0.5" min="0" max="20" class="meal-num-input" data-field="dinner" value="${rec.dinner}" ${dis} /></td>
+                      <td class="center"><input type="number" step="0.5" min="0" max="20" class="meal-num-input" data-field="breakfast" data-slot-off="${rec.off_breakfast ? 'true' : 'false'}" style="${rec.off_breakfast ? offStyle : ''}" value="${rec.breakfast}" ${dis} /></td>
+                      <td class="center"><input type="number" step="0.5" min="0" max="20" class="meal-num-input" data-field="lunch" data-slot-off="${rec.off_lunch ? 'true' : 'false'}" style="${rec.off_lunch ? offStyle : ''}" value="${rec.lunch}" ${dis} /></td>
+                      <td class="center"><input type="number" step="0.5" min="0" max="20" class="meal-num-input" data-field="dinner" data-slot-off="${rec.off_dinner ? 'true' : 'false'}" style="${rec.off_dinner ? offStyle : ''}" value="${rec.dinner}" ${dis} /></td>
                       <td class="center"><input type="number" step="0.5" min="0" max="50" class="meal-num-input" data-field="guest_meal" value="${rec.guest_meal}" ${dis} /></td>
                       <td class="center fw-700" data-row-total="${escapeHtml(m.user_id)}">${formatMeal(rowSum)}</td>
                       <td><input type="text" class="form-input" data-field="note" placeholder="ঐচ্ছিক নোট" value="${escapeHtml(rec.note || '')}" style="padding:6px 8px;min-width:120px;" ${dis} /></td>
@@ -953,7 +986,7 @@ export function renderMealsView(state) {
             <button type="submit" class="btn btn-primary">💾 ${formatDateBn(selectedMealDate)}-এর মিল সেভ করুন</button>
           </div>
         `
-            : `<p class="text-muted" style="margin-top:12px;font-size:0.85rem;">🔒 শুধুমাত্র বর্তমান মাসের ম্যানেজার মিল আপডেট করতে পারবেন।</p>`
+            : `<p class="text-muted" style="margin-top:12px;font-size:0.85rem;">🔒 দৈনিক মিল হিসাব শুধুমাত্র ম্যানেজার আপডেট করবেন। তবে আপনি নিজে আগামীকাল বা তার পরের দিনের মিল বন্ধ করতে পারবেন।</p>`
         }
       </form>
     </div>
@@ -1007,14 +1040,136 @@ export function renderMealsView(state) {
     </div>
   `;
 
-  return `
-    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:16px;">
-      <div class="tabs">
-        <button type="button" class="tab-btn ${mealTab === 'daily' ? 'active' : ''}" data-meal-tab="daily">দৈনিক এন্ট্রি</button>
-        <button type="button" class="tab-btn ${mealTab === 'matrix' ? 'active' : ''}" data-meal-tab="matrix">পুরো মাসের শীট</button>
+  const mealOffTabHtml = `
+    <div class="stack">
+      <div class="alert alert-important">
+        <span style="font-size:1.25rem;">⏰</span>
+        <div>
+          <strong>মিল বন্ধ রাখার নিয়ম (অন্তত ১ দিন আগে জানাতে হবে)</strong><br />
+          চলমান দিন (<strong>${formatDateBn(today)}</strong>)-এর মিল কোনো সদস্য নিজে থেকে বন্ধ করতে পারবেন না। আগামীকাল (<strong>${formatDateBn(tomorrow)}</strong>) বা তার পরের যেকোনো তারিখের মিল এখান থেকে বন্ধ বা পুনরায় চালু করা যাবে।
+        </div>
+      </div>
+
+      ${
+        !isSuperAdmin
+          ? `
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">🔕 আমার মিল বন্ধ করুন</h2>
+              <p class="card-subtitle">এক দিন বা একাধিক দিনের সকাল/দুপুর/রাতের মিল আগে থেকেই বন্ধ করে রাখুন।</p>
+            </div>
+          </div>
+          <form id="form-member-meal-off" class="form-grid">
+            <div class="form-group">
+              <label class="form-label" for="off-start-date">শুরুর তারিখ (সর্বনিম্ন আগামীকাল) *</label>
+              <input class="form-input" type="date" id="off-start-date" name="startDate" required min="${tomorrow}" value="${tomorrow}" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="off-end-date">শেষ তারিখ (ঐচ্ছিক — ১ দিন হলে একই রাখুন)</label>
+              <input class="form-input" type="date" id="off-end-date" name="endDate" min="${tomorrow}" value="${tomorrow}" />
+            </div>
+            <div class="form-group full">
+              <span class="form-label">কোন বেলার মিল বন্ধ থাকবে? *</span>
+              <div style="display:flex;gap:18px;flex-wrap:wrap;padding:6px 0;">
+                <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-weight:600;">
+                  <input type="checkbox" name="offBreakfast" checked /> সকালের মিল বন্ধ
+                </label>
+                <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-weight:600;">
+                  <input type="checkbox" name="offLunch" checked /> দুপুরের মিল বন্ধ
+                </label>
+                <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-weight:600;">
+                  <input type="checkbox" name="offDinner" checked /> রাতের মিল বন্ধ
+                </label>
+              </div>
+            </div>
+            <div class="form-group full">
+              <label class="form-label" for="off-reason">কারণ (ঐচ্ছিক)</label>
+              <input class="form-input" id="off-reason" name="reason" placeholder="যেমন: বাড়ি যাচ্ছি, বাইরে দাওয়াত আছে..." />
+            </div>
+            <div class="form-group full">
+              <button type="submit" class="btn btn-danger">🔕 মিল বন্ধ নিশ্চিত করুন</button>
+            </div>
+          </form>
+        </div>
+      `
+          : ''
+      }
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">📋 আজ ও আসন্ন মিল বন্ধের তালিকা (${upcomingOffs.length} টি)</h2>
+            <p class="card-subtitle">ম্যানেজার ও বাজারকারী সদস্যরা এখান থেকে দেখে নিতে পারবেন আগামীকাল কার কার মিল বন্ধ আছে।</p>
+          </div>
+        </div>
+        ${
+          upcomingOffs.length
+            ? `
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>তারিখ</th>
+                  <th>সদস্য</th>
+                  <th>কোন বেলা বন্ধ</th>
+                  <th>কারণ</th>
+                  <th class="center">অবস্থা / অ্যাকশন</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${upcomingOffs
+                  .map((o) => {
+                    const mem = memberMap.get(o.user_id);
+                    const isMine = o.user_id === profile.id;
+                    const isToday = o.meal_date <= today;
+                    const isTomorrow = o.meal_date === tomorrow;
+                    return `
+                      <tr>
+                        <td style="white-space:nowrap;font-weight:700;">
+                          ${formatDateBn(o.meal_date)}
+                          ${isToday ? `<span class="badge badge-warning" style="margin-left:4px;">আজ</span>` : isTomorrow ? `<span class="badge badge-primary" style="margin-left:4px;">আগামীকাল</span>` : ''}
+                        </td>
+                        <td class="fw-700">${escapeHtml(mem?.profile?.full_name || 'সদস্য')}</td>
+                        <td><span class="badge badge-danger">${escapeHtml(formatOffSlots(o))}</span></td>
+                        <td class="text-muted">${escapeHtml(o.off_reason || '—')}</td>
+                        <td class="center">
+                          ${
+                            isToday
+                              ? `<span class="badge badge-muted">🔒 চলমান দিন (লক)</span>`
+                              : isMine
+                                ? `<button type="button" class="btn btn-success btn-sm" data-cancel-meal-off="${escapeHtml(o.meal_date)}">✓ পুনরায় চালু করুন</button>`
+                                : `<span class="badge badge-info">আগে থেকেই বন্ধ</span>`
+                          }
+                        </td>
+                      </tr>
+                    `;
+                  })
+                  .join('')}
+              </tbody>
+            </table>
+          </div>
+        `
+            : `<div class="empty-state" style="padding:26px;">আজ বা আগামী দিনগুলোতে কারো মিল বন্ধ নেই।</div>`
+        }
       </div>
     </div>
-    ${mealTab === 'matrix' ? matrixViewHtml : dailyViewHtml}
+  `;
+
+  return `
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:16px;">
+      <div class="tabs" style="flex-wrap:wrap;">
+        <button type="button" class="tab-btn ${mealTab === 'daily' ? 'active' : ''}" data-meal-tab="daily">দৈনিক এন্ট্রি</button>
+        <button type="button" class="tab-btn ${mealTab === 'matrix' ? 'active' : ''}" data-meal-tab="matrix">পুরো মাসের শীট</button>
+        <button type="button" class="tab-btn ${mealTab === 'off' ? 'active' : ''}" data-meal-tab="off">🔕 মিল বন্ধ / আসন্ন (${upcomingOffs.length})</button>
+      </div>
+      ${
+        !isSuperAdmin && mealTab !== 'off'
+          ? `<button type="button" class="btn btn-secondary btn-sm" data-open-modal="meal-off">🔕 আমার মিল বন্ধ করুন (১ দিন আগে)</button>`
+          : ''
+      }
+    </div>
+    ${mealTab === 'matrix' ? matrixViewHtml : mealTab === 'off' ? mealOffTabHtml : dailyViewHtml}
   `;
 }
 
