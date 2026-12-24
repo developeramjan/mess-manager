@@ -179,3 +179,91 @@ export function resolveEffectiveManagerId(monthlyManagers = [], mess, targetMont
   }
   return null;
 }
+
+/**
+ * Compute live active meal count for a specific day (Today / Tomorrow)
+ * so any member can immediately tell the cook (Khala) how many meals
+ * are running for Breakfast, Lunch, and Dinner.
+ */
+export function computeDayMealLiveSummary(members = [], mealsForDate = []) {
+  const activeMembers = members.filter((m) => m.status === 'active');
+  const recMap = new Map(mealsForDate.map((r) => [r.user_id, r]));
+
+  let breakfastOn = 0;
+  let lunchOn = 0;
+  let dinnerOn = 0;
+  let guestTotal = 0;
+  let hasManagerEntry = false;
+
+  const breakfastOffNames = [];
+  const lunchOffNames = [];
+  const dinnerOffNames = [];
+
+  for (const m of activeMembers) {
+    const name = m.profile?.full_name || 'সদস্য';
+    const rec = recMap.get(m.user_id);
+
+    if (!rec) {
+      // No OFF submitted and no manager override yet -> member's meals are running
+      breakfastOn += 1;
+      lunchOn += 1;
+      dinnerOn += 1;
+      continue;
+    }
+
+    guestTotal += Number(rec.guest_meal) || 0;
+    const managerSaved = !rec.is_member_off;
+    if (managerSaved) hasManagerEntry = true;
+
+    // Breakfast
+    if (rec.off_breakfast) {
+      breakfastOffNames.push(name);
+    } else if (managerSaved) {
+      const b = Number(rec.breakfast) || 0;
+      if (b > 0) breakfastOn += b >= 1 ? b : 1;
+      else breakfastOffNames.push(name);
+    } else {
+      const b = Number(rec.breakfast) || 0;
+      breakfastOn += b >= 1 ? b : 1;
+    }
+
+    // Lunch
+    if (rec.off_lunch) {
+      lunchOffNames.push(name);
+    } else if (managerSaved) {
+      const l = Number(rec.lunch) || 0;
+      if (l > 0) lunchOn += l;
+      else lunchOffNames.push(name);
+    } else {
+      const l = Number(rec.lunch) || 0;
+      lunchOn += l > 0 ? l : 1;
+    }
+
+    // Dinner
+    if (rec.off_dinner) {
+      dinnerOffNames.push(name);
+    } else if (managerSaved) {
+      const d = Number(rec.dinner) || 0;
+      if (d > 0) dinnerOn += d;
+      else dinnerOffNames.push(name);
+    } else {
+      const d = Number(rec.dinner) || 0;
+      dinnerOn += d > 0 ? d : 1;
+    }
+  }
+
+  return {
+    totalMembers: activeMembers.length,
+    breakfastOn,
+    breakfastOff: breakfastOffNames.length,
+    breakfastOffNames,
+    lunchOn,
+    lunchOff: lunchOffNames.length,
+    lunchOffNames,
+    dinnerOn,
+    dinnerOff: dinnerOffNames.length,
+    dinnerOffNames,
+    guestTotal,
+    hasManagerEntry,
+  };
+}

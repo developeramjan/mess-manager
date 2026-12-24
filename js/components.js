@@ -1,4 +1,5 @@
 import { CONFIG, isSupabaseConfigured } from './config.js';
+import { computeDayMealLiveSummary } from './calculations.js';
 import {
   addMonths,
   escapeHtml,
@@ -595,6 +596,90 @@ export function renderAppShell(state, contentHtml) {
 }
 
 // ============================================================================
+// REUSABLE: TODAY / TOMORROW LIVE MEAL COUNT BOARD (খালার রান্নার হিসাব)
+// ============================================================================
+function renderLiveMealBoard(state) {
+  const { workspace, liveMealDay = 'today' } = state;
+  if (!workspace) return '';
+
+  const today = getTodayDhakaDate();
+  const tomorrow = getTomorrowDhakaDate();
+  const targetDate = liveMealDay === 'tomorrow' ? tomorrow : today;
+  const dayLabel = liveMealDay === 'tomorrow' ? 'আগামীকাল' : 'আজকে (চলমান)';
+
+  const liveMeals = workspace.liveMeals || [];
+  const mealsForTarget = liveMeals.filter((m) => m.meal_date === targetDate);
+  const summary = computeDayMealLiveSummary(workspace.members, mealsForTarget);
+
+  const offDetails = [];
+  if (summary.breakfastOffNames.length) {
+    offDetails.push(`🌅 সকাল বন্ধ (${summary.breakfastOff}): ${summary.breakfastOffNames.join(', ')}`);
+  }
+  if (summary.lunchOffNames.length) {
+    offDetails.push(`☀️ দুপুর বন্ধ (${summary.lunchOff}): ${summary.lunchOffNames.join(', ')}`);
+  }
+  if (summary.dinnerOffNames.length) {
+    offDetails.push(`🌙 রাত বন্ধ (${summary.dinnerOff}): ${summary.dinnerOffNames.join(', ')}`);
+  }
+
+  const copySummaryText =
+    `${workspace.mess.name} — ${dayLabel} (${formatDateBn(targetDate)}) চলমান মিল:\n` +
+    `• সকাল: ${formatMeal(summary.breakfastOn)} টি\n` +
+    `• দুপুর: ${formatMeal(summary.lunchOn)} টি\n` +
+    `• রাত: ${formatMeal(summary.dinnerOn)} টি` +
+    (summary.guestTotal > 0 ? `\n• গেস্ট মিল: +${formatMeal(summary.guestTotal)} টি` : '');
+
+  return `
+    <section class="card live-meal-card">
+      <div class="card-header" style="margin-bottom:12px;">
+        <div>
+          <h2 class="card-title">🍳 ${dayLabel} চলমান মিল — খালার হিসাব (${formatDateBn(targetDate)})</h2>
+          <p class="card-subtitle">খালা আসলে যেকোনো সদস্য এখান থেকে দেখে সরাসরি বলে দিতে পারবেন আজ সকালে, দুপুরে ও রাতে কতটা মিল হবে।</p>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div class="tabs">
+            <button type="button" class="tab-btn ${liveMealDay === 'today' ? 'active' : ''}" data-live-meal-day="today">আজকে</button>
+            <button type="button" class="tab-btn ${liveMealDay === 'tomorrow' ? 'active' : ''}" data-live-meal-day="tomorrow">আগামীকাল</button>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-khala-summary" data-copy-text="${escapeHtml(copySummaryText)}">📋 কপি করুন</button>
+        </div>
+      </div>
+
+      <div class="live-meal-grid">
+        <div class="live-meal-box breakfast">
+          <span class="text-muted" style="font-size:0.86rem;font-weight:600;">🌅 সকালের মিল</span>
+          <div class="live-meal-count">${formatMeal(summary.breakfastOn)} টি <span style="font-size:0.86rem;font-weight:600;color:var(--success);">চালু</span></div>
+          <div class="text-muted" style="font-size:0.8rem;">মোট সদস্য ${summary.totalMembers} • বন্ধ: <strong class="${summary.breakfastOff > 0 ? 'text-danger' : ''}">${summary.breakfastOff} জন</strong></div>
+        </div>
+
+        <div class="live-meal-box lunch">
+          <span class="text-muted" style="font-size:0.86rem;font-weight:600;">☀️ দুপুরের মিল</span>
+          <div class="live-meal-count">${formatMeal(summary.lunchOn)} টি <span style="font-size:0.86rem;font-weight:600;color:var(--success);">চালু</span></div>
+          <div class="text-muted" style="font-size:0.8rem;">মোট সদস্য ${summary.totalMembers} • বন্ধ: <strong class="${summary.lunchOff > 0 ? 'text-danger' : ''}">${summary.lunchOff} জন</strong></div>
+        </div>
+
+        <div class="live-meal-box dinner">
+          <span class="text-muted" style="font-size:0.86rem;font-weight:600;">🌙 রাতের মিল</span>
+          <div class="live-meal-count">${formatMeal(summary.dinnerOn)} টি <span style="font-size:0.86rem;font-weight:600;color:var(--success);">চালু</span></div>
+          <div class="text-muted" style="font-size:0.8rem;">মোট সদস্য ${summary.totalMembers} • বন্ধ: <strong class="${summary.dinnerOff > 0 ? 'text-danger' : ''}">${summary.dinnerOff} জন</strong></div>
+        </div>
+      </div>
+
+      ${
+        summary.guestTotal > 0 || offDetails.length
+          ? `
+        <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:4px;font-size:0.84rem;">
+          ${summary.guestTotal > 0 ? `<div><span class="badge badge-primary">👥 অতিরিক্ত গেস্ট মিল: +${formatMeal(summary.guestTotal)} টি</span></div>` : ''}
+          ${offDetails.map((line) => `<div class="text-muted">${escapeHtml(line)}</div>`).join('')}
+        </div>
+      `
+          : `<div class="text-muted" style="margin-top:10px;font-size:0.82rem;">✅ ${dayLabel} সব সক্রিয় সদস্যের (${summary.totalMembers} জন) ৩ বেলা মিল চালু আছে।</div>`
+      }
+    </section>
+  `;
+}
+
+// ============================================================================
 // 4. VIEW: DASHBOARD
 // ============================================================================
 export function renderDashboardView(state) {
@@ -640,6 +725,7 @@ export function renderDashboardView(state) {
 
   return `
     ${pinnedHtml}
+    ${renderLiveMealBoard(state)}
 
     <!-- Manager & Month Banner -->
     <div class="card" style="margin-bottom:18px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;">
@@ -1157,6 +1243,7 @@ export function renderMealsView(state) {
   `;
 
   return `
+    ${renderLiveMealBoard(state)}
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:16px;">
       <div class="tabs" style="flex-wrap:wrap;">
         <button type="button" class="tab-btn ${mealTab === 'daily' ? 'active' : ''}" data-meal-tab="daily">দৈনিক এন্ট্রি</button>

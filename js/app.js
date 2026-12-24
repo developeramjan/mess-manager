@@ -80,7 +80,8 @@ const state = {
   adminMesses: [],
   selectedMonth: getCurrentDhakaMonth(),
   selectedMealDate: getTodayDhakaDate(),
-  mealTab: 'daily', // 'daily' | 'matrix'
+  mealTab: 'daily', // 'daily' | 'matrix' | 'off'
+  liveMealDay: 'today', // 'today' | 'tomorrow'
   activeView: 'dashboard',
   forceOnboarding: false,
   activeMessesDirectory: [],
@@ -1403,6 +1404,19 @@ function bindGlobalEvents() {
     } catch (err) {
       showToast(err.message || 'অনুরোধ পাঠানো যায়নি।', 'error');
     }
+  });
+
+  // Live Meal Board (Today / Tomorrow toggle & Copy for Khala)
+  document.querySelectorAll('[data-live-meal-day]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.liveMealDay = btn.dataset.liveMealDay;
+      render();
+    });
+  });
+  document.getElementById('btn-copy-khala-summary')?.addEventListener('click', async (e) => {
+    const txt = e.currentTarget.dataset.copyText;
+    const ok = await copyToClipboard(txt);
+    showToast(ok ? 'খালার জন্য মিলের হিসাব কপি হয়েছে!' : 'কপি করা যায়নি।', ok ? 'success' : 'error');
   });
 
   // Meals view handlers

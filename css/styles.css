@@ -1122,6 +1122,46 @@ dialog.app-modal::backdrop {
   align-items: center;
 }
 
+/* Live Cook / Khala Meal Count Board */
+.live-meal-card {
+  border-color: var(--primary);
+  background: linear-gradient(135deg, var(--surface) 0%, var(--surface-2) 100%);
+  margin-bottom: 18px;
+}
+
+.live-meal-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.live-meal-box {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.live-meal-box.breakfast { border-top: 3px solid #f59e0b; }
+.live-meal-box.lunch { border-top: 3px solid #0f766e; }
+.live-meal-box.dinner { border-top: 3px solid #0369a1; }
+
+.live-meal-count {
+  font-size: 1.7rem;
+  font-weight: 800;
+  line-height: 1.15;
+  color: var(--text);
+}
+
+@media (max-width: 640px) {
+  .live-meal-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 640px) {
   .bulk-row {
     grid-template-columns: 1fr 1fr;

@@ -676,6 +676,10 @@ export async function fetchMessWorkspaceData(messId, monthKey, userId) {
 
     const curMonth = getCurrentDhakaMonth();
     const today = getTodayDhakaDate();
+    const tomorrow = addDays(today, 1);
+    const liveMeals = db.meals.filter(
+      (m) => m.mess_id === messId && (m.meal_date === today || m.meal_date === tomorrow)
+    );
     const upcomingMealOffs = db.meals
       .filter((m) => m.mess_id === messId && m.is_member_off && m.meal_date >= today)
       .sort((a, b) => a.meal_date.localeCompare(b.meal_date));
@@ -689,6 +693,7 @@ export async function fetchMessWorkspaceData(messId, monthKey, userId) {
       currentManagerId,
       selectedMonthManagerId,
       meals,
+      liveMeals,
       upcomingMealOffs,
       bazar,
       deposits,
@@ -699,11 +704,13 @@ export async function fetchMessWorkspaceData(messId, monthKey, userId) {
 
   const sb = await getSupabase();
   const today = getTodayDhakaDate();
+  const tomorrow = addDays(today, 1);
   const [
     messRes,
     membersRes,
     managersRes,
     mealsRes,
+    liveMealsRes,
     upcomingOffsRes,
     bazarRes,
     depositsRes,
@@ -715,6 +722,7 @@ export async function fetchMessWorkspaceData(messId, monthKey, userId) {
     sb.from('mess_members').select('*, profile:profiles(*)').eq('mess_id', messId).order('joined_at', { ascending: true }),
     sb.from('monthly_managers').select('*, manager:profiles!monthly_managers_manager_user_id_fkey(id, full_name, email, avatar_url), assigner:profiles!monthly_managers_assigned_by_fkey(id, full_name)').eq('mess_id', messId).order('month_key', { ascending: false }),
     sb.from('meals').select('*').eq('mess_id', messId).eq('month_key', monthKey),
+    sb.from('meals').select('*').eq('mess_id', messId).in('meal_date', [today, tomorrow]),
     sb.from('meals').select('*').eq('mess_id', messId).eq('is_member_off', true).gte('meal_date', today).order('meal_date', { ascending: true }),
     sb.from('bazar_expenses').select('*').eq('mess_id', messId).eq('month_key', monthKey).order('expense_date', { ascending: false }).order('created_at', { ascending: false }),
     sb.from('deposits').select('*').eq('mess_id', messId).eq('month_key', monthKey).order('deposit_date', { ascending: false }).order('created_at', { ascending: false }),
@@ -723,7 +731,7 @@ export async function fetchMessWorkspaceData(messId, monthKey, userId) {
     sb.from('notification_reads').select('notification_id').eq('user_id', userId),
   ]);
 
-  const firstErr = [messRes, membersRes, managersRes, mealsRes, upcomingOffsRes, bazarRes, depositsRes, fixedRes, noticesRes, readsRes].find((r) => r.error)?.error;
+  const firstErr = [messRes, membersRes, managersRes, mealsRes, liveMealsRes, upcomingOffsRes, bazarRes, depositsRes, fixedRes, noticesRes, readsRes].find((r) => r.error)?.error;
   if (firstErr) throw firstErr;
 
   const readSet = new Set((readsRes.data || []).map((r) => r.notification_id));
@@ -744,6 +752,7 @@ export async function fetchMessWorkspaceData(messId, monthKey, userId) {
     currentManagerId: resolveEffectiveManagerId(monthlyManagers, mess, curMonth, members),
     selectedMonthManagerId: resolveEffectiveManagerId(monthlyManagers, mess, monthKey, members),
     meals: mealsRes.data || [],
+    liveMeals: liveMealsRes.data || [],
     upcomingMealOffs: upcomingOffsRes.data || [],
     bazar: bazarRes.data || [],
     deposits: depositsRes.data || [],
