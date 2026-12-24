@@ -113,6 +113,8 @@ function buildInitialDemoDb() {
     contact_phone: '01711-234567',
     total_seats: 12,
     total_house_rent: 18000,
+    has_khala: true,
+    khala_monthly_bill: 2500,
     description: 'সুশৃঙ্খল ও পরিচ্ছন্ন ছাত্র মেস। ৩ বেলা মানসম্মত খাবার।',
     join_code: 'MS-7K4P9X',
     status: 'active',
@@ -424,7 +426,16 @@ export async function fetchMyMesses(userId) {
     });
 }
 
-export async function registerMess({ name, address, contactPhone, totalSeats, totalHouseRent = 0, description }) {
+export async function registerMess({
+  name,
+  address,
+  contactPhone,
+  totalSeats,
+  totalHouseRent = 0,
+  hasKhala = false,
+  khalaMonthlyBill = 0,
+  description,
+}) {
   if (demoActive) {
     const db = ensureDemoDb();
     const user = getDemoCurrentUser(db);
@@ -436,6 +447,8 @@ export async function registerMess({ name, address, contactPhone, totalSeats, to
       contact_phone: contactPhone.trim(),
       total_seats: Number(totalSeats) || 10,
       total_house_rent: Number(totalHouseRent) || 0,
+      has_khala: Boolean(hasKhala),
+      khala_monthly_bill: hasKhala ? (Number(khalaMonthlyBill) || 0) : 0,
       description: description.trim(),
       join_code: code,
       status: 'pending',
@@ -465,6 +478,8 @@ export async function registerMess({ name, address, contactPhone, totalSeats, to
     p_total_seats: Number(totalSeats) || 10,
     p_description: description || '',
     p_total_house_rent: Number(totalHouseRent) || 0,
+    p_has_khala: Boolean(hasKhala),
+    p_khala_monthly_bill: hasKhala ? (Number(khalaMonthlyBill) || 0) : 0,
   });
   if (error) throw error;
   return data;

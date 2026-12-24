@@ -1,11 +1,22 @@
 /**
  * মেস হিসাব-নিকাশ ক্যালকুলেশন ইঞ্জিন (Pure Accounting Functions)
  * ----------------------------------------------------------------------------
- * ১. মিল হিসাব: মোট বাজার ÷ মোট মিল = মিল রেট
- * ২. সদস্যের মিল খরচ = সদস্যের মোট মিল × মিল রেট
- * ৩. সদস্যের ফিক্সড বিল = (সবার সমান ভাগ বিল ÷ সক্রিয় সদস্য সংখ্যা) + ব্যক্তিগত বিল (যেমন নিজস্ব সিট ভাড়া)
- * ৪. চূড়ান্ত ব্যালেন্স = (মিল জমা − মিল খরচ) + (বিল জমা − ফিক্সড বিল)
- *    ধনাত্মক (+) মানে সদস্য ফেরত পাবে, ঋণাত্মক (-) মানে সদস্যের বকেয়া দিতে হবে।
+ * দুইটি স্পষ্ট ও আলাদা অংশ:
+ *
+ * অংশ ১ — 🏠 বাসা ভাড়া:
+ *   - মোট বাসা ভাড়া (mess.total_house_rent) ÷ সক্রিয় সদস্য সংখ্যা = জনপ্রতি বাসা ভাড়া
+ *   - জমা: "বাসা ভাড়া" খাতের জমা (deposit_type = 'fixed')
+ *   - বাসা ভাড়া ব্যালেন্স = বাসা ভাড়া জমা − জনপ্রতি বাসা ভাড়া
+ *
+ * অংশ ২ — 🧾 ম্যানেজার হিসাব (খাবার/বাজার + বিদ্যুৎ/গ্যাস/ইউটিলিটি + ঐচ্ছিক খালার খরচ):
+ *   - মিল রেট = মোট বাজার ÷ মোট মিল
+ *   - মিল খরচ = সদস্যের মোট মিল × মিল রেট
+ *   - ইউটিলিটি খরচ = বিদ্যুৎ, গ্যাস, পানি, ওয়াইফাই, ময়লা, অন্যান্য (সবার সমান ভাগ)
+ *   - খালার খরচ = শুধুমাত্র mess.has_khala === true হলেই যুক্ত হবে; খালা না থাকলে ৳০!
+ *   - জমা: "ম্যানেজারকে জমা" খাতের জমা (deposit_type = 'meal')
+ *   - ম্যানেজার ব্যালেন্স = ম্যানেজারকে জমা − (মিল খরচ + ইউটিলিটি ও খালার শেয়ার)
+ *
+ * সর্বমোট চূড়ান্ত ব্যালেন্স = বাসা ভাড়া ব্যালেন্স + ম্যানেজার ব্যালেন্স
  */
 
 export function computeMonthlyAccounting({ mess = null, members = [], meals = [], bazar = [], deposits = [], fixedExpenses = [] }) {
@@ -42,7 +53,7 @@ export function computeMonthlyAccounting({ mess = null, members = [], meals = []
 
   // 2. Bazar aggregation
   let totalBazar = 0;
-  const bazarByUser = new Map(); // userId -> { count, amount }
+  const bazarByUser = new Map();
   for (const b of bazar) {
     const amt = Number(b.amount) || 0;
     totalBazar += amt;
@@ -56,73 +67,91 @@ export function computeMonthlyAccounting({ mess = null, members = [], meals = []
 
   const mealRate = totalMeals > 0 ? totalBazar / totalMeals : 0;
 
-  // 3. Deposits aggregation
-  let totalMealDeposits = 0;
-  let totalFixedDeposits = 0;
-  const mealDepByUser = new Map();
-  const fixedDepByUser = new Map();
+  // 3. Deposits aggregation (ONLY 2 categories: 'meal' = ম্যানেজারকে জমা, 'fixed' = বাসা ভাড়া)
+  let totalManagerDeposits = 0;
+  let totalHouseRentDeposits = 0;
+  const managerDepByUser = new Map();
+  const rentDepByUser = new Map();
 
   for (const d of deposits) {
     const amt = Number(d.amount) || 0;
     if (d.deposit_type === 'fixed') {
-      totalFixedDeposits += amt;
-      fixedDepByUser.set(d.user_id, (fixedDepByUser.get(d.user_id) || 0) + amt);
+      totalHouseRentDeposits += amt;
+      rentDepByUser.set(d.user_id, (rentDepByUser.get(d.user_id) || 0) + amt);
     } else {
-      totalMealDeposits += amt;
-      mealDepByUser.set(d.user_id, (mealDepByUser.get(d.user_id) || 0) + amt);
+      totalManagerDeposits += amt;
+      managerDepByUser.set(d.user_id, (managerDepByUser.get(d.user_id) || 0) + amt);
     }
   }
 
-  // 4. Fixed / Utility expenses aggregation
-  let totalFixedEqual = 0;
-  let totalFixedIndividual = 0;
-  const fixedIndivByUser = new Map();
-  const fixedByCategory = new Map();
+  // 4. Section 1: House Rent (Single dedicated category -> divided equally among active members)
+  const totalHouseRent = Number(mess?.total_house_rent) || 0;
+  const activeCount = activeMembers.length;
+  const houseRentPerMember = activeCount > 0 ? totalHouseRent / activeCount : 0;
+
+  // 5. Section 2: Utility Expenses + Optional Khala Cost (Manager's Expense section)
+  const hasKhala = Boolean(mess?.has_khala);
+  const khalaMonthlyBill = hasKhala ? (Number(mess?.khala_monthly_bill) || 0) : 0;
+
+  let totalUtilityEqual = 0;
+  let totalUtilityIndividual = 0;
+  const utilityIndivByUser = new Map();
+  const utilityByCategory = new Map();
+  let hasExplicitKhalaEntry = false;
 
   for (const f of fixedExpenses) {
+    // House rent is strictly handled in Section 1 (total_house_rent)
+    if (f.category === 'বাসা ভাড়া') continue;
+    // Khala cost is strictly excluded when has_khala is false
+    if (f.category === 'বুয়া / খালা বিল') {
+      if (!hasKhala) continue;
+      hasExplicitKhalaEntry = true;
+    }
+
     const amt = Number(f.amount) || 0;
-    fixedByCategory.set(f.category, (fixedByCategory.get(f.category) || 0) + amt);
+    utilityByCategory.set(f.category, (utilityByCategory.get(f.category) || 0) + amt);
     if (f.split_type === 'individual' && f.target_user_id) {
-      totalFixedIndividual += amt;
-      fixedIndivByUser.set(f.target_user_id, (fixedIndivByUser.get(f.target_user_id) || 0) + amt);
+      totalUtilityIndividual += amt;
+      utilityIndivByUser.set(f.target_user_id, (utilityIndivByUser.get(f.target_user_id) || 0) + amt);
     } else {
-      totalFixedEqual += amt;
+      totalUtilityEqual += amt;
     }
   }
 
-  // Automatic Total House Rent equal split among active members
-  // (Applied automatically when mess.total_house_rent > 0 and no manual 'বাসা ভাড়া' override exists for this month)
-  const totalHouseRent = Number(mess?.total_house_rent) || 0;
-  const hasExplicitRentInMonth = fixedExpenses.some((f) => f.category === 'বাসা ভাড়া');
-  const autoHouseRentApplied = totalHouseRent > 0 && !hasExplicitRentInMonth;
-  if (autoHouseRentApplied) {
-    totalFixedEqual += totalHouseRent;
-    fixedByCategory.set('বাসা ভাড়া (অটো ভাগ)', totalHouseRent);
+  // Include mess.khala_monthly_bill automatically if Khala is active & no explicit monthly Khala row exists
+  const autoKhalaApplied = hasKhala && khalaMonthlyBill > 0 && !hasExplicitKhalaEntry;
+  if (autoKhalaApplied) {
+    totalUtilityEqual += khalaMonthlyBill;
+    utilityByCategory.set('খালার খরচ (মাসিক)', khalaMonthlyBill);
   }
 
-  const splitMemberCount = Math.max(activeMembers.length, 1);
-  const autoHouseRentPerMember = totalHouseRent > 0 && activeMembers.length > 0 ? totalHouseRent / activeMembers.length : 0;
-  const equalSharePerActive = activeMembers.length > 0 ? totalFixedEqual / splitMemberCount : 0;
-  const totalFixedAll = totalFixedEqual + totalFixedIndividual;
+  const utilityEqualPerActive = activeCount > 0 ? totalUtilityEqual / activeCount : 0;
+  const totalUtilityAndKhala = totalUtilityEqual + totalUtilityIndividual;
+  const totalManagerExpenses = totalBazar + totalUtilityAndKhala;
 
-  // 5. Per-member statement
+  // 6. Per-member statement
   const memberRows = accountingMembers.map((member) => {
     const uid = member.user_id;
     const isActive = member.status === 'active';
+
+    // Part 2: Manager account (Meals + Utilities + Optional Khala)
     const userMeals = mealsByUser.get(uid) || 0;
     const mealCost = userMeals * mealRate;
-    const mealDeposit = mealDepByUser.get(uid) || 0;
-    const mealBalance = mealDeposit - mealCost;
+    const utilityEqualShare = isActive ? utilityEqualPerActive : 0;
+    const utilityIndividualShare = utilityIndivByUser.get(uid) || 0;
+    const utilityShare = utilityEqualShare + utilityIndividualShare;
+    const managerTotalCost = mealCost + utilityShare;
+    const managerDeposit = managerDepByUser.get(uid) || 0;
+    const managerBalance = managerDeposit - managerTotalCost;
 
-    const fixedEqualShare = isActive ? equalSharePerActive : 0;
-    const fixedIndividualShare = fixedIndivByUser.get(uid) || 0;
-    const totalFixedShare = fixedEqualShare + fixedIndividualShare;
-    const fixedDeposit = fixedDepByUser.get(uid) || 0;
-    const fixedBalance = fixedDeposit - totalFixedShare;
+    // Part 1: House Rent
+    const houseRentShare = isActive ? houseRentPerMember : 0;
+    const houseRentDeposit = rentDepByUser.get(uid) || 0;
+    const houseRentBalance = houseRentDeposit - houseRentShare;
 
-    const totalCost = mealCost + totalFixedShare;
-    const totalDeposit = mealDeposit + fixedDeposit;
-    const netBalance = mealBalance + fixedBalance;
+    const totalCost = managerTotalCost + houseRentShare;
+    const totalDeposit = managerDeposit + houseRentDeposit;
+    const netBalance = managerBalance + houseRentBalance;
     const bazarInfo = bazarByUser.get(uid) || { count: 0, amount: 0 };
 
     return {
@@ -133,17 +162,22 @@ export function computeMonthlyAccounting({ mess = null, members = [], meals = []
       avatarUrl: member.profile?.avatar_url || '',
       phone: member.profile?.phone || '',
       roomNo: member.room_no || '',
-      seatRent: Number(member.seat_rent) || 0,
+      seatRent: houseRentShare,
       status: member.status,
       mealsCount: userMeals,
       mealCost,
-      mealDeposit,
-      mealBalance,
-      fixedEqualShare,
-      fixedIndividualShare,
-      totalFixedShare,
-      fixedDeposit,
-      fixedBalance,
+      utilityShare,
+      managerTotalCost,
+      mealDeposit: managerDeposit,
+      managerDeposit,
+      mealBalance: managerBalance,
+      managerBalance,
+      houseRentShare,
+      totalFixedShare: houseRentShare + utilityShare,
+      fixedDeposit: houseRentDeposit,
+      houseRentDeposit,
+      fixedBalance: houseRentBalance,
+      houseRentBalance,
       totalCost,
       totalDeposit,
       netBalance,
@@ -152,29 +186,45 @@ export function computeMonthlyAccounting({ mess = null, members = [], meals = []
     };
   });
 
-  const totalDeposits = totalMealDeposits + totalFixedDeposits;
-  const totalAllExpenses = totalBazar + totalFixedAll;
+  const totalDeposits = totalManagerDeposits + totalHouseRentDeposits;
+  const totalAllExpenses = totalManagerExpenses + totalHouseRent;
+  const managerCashInHand = totalManagerDeposits - totalManagerExpenses;
+  const houseRentCashInHand = totalHouseRentDeposits - totalHouseRent;
 
   return {
-    activeMemberCount: activeMembers.length,
+    activeMemberCount: activeCount,
     totalMeals,
     totalBazar,
     mealRate,
-    totalMealDeposits,
-    totalFixedDeposits,
-    totalDeposits,
-    mealCashInHand: totalMealDeposits - totalBazar,
-    fixedCashInHand: totalFixedDeposits - totalFixedAll,
-    totalCashInHand: totalDeposits - totalAllExpenses,
-    totalFixedEqual,
-    totalFixedIndividual,
-    totalFixedAll,
-    equalSharePerActive,
+    // House Rent (Part 1)
     totalHouseRent,
-    autoHouseRentApplied,
-    autoHouseRentPerMember,
+    houseRentPerMember,
+    autoHouseRentApplied: totalHouseRent > 0,
+    autoHouseRentPerMember: houseRentPerMember,
+    totalHouseRentDeposits,
+    totalFixedDeposits: totalHouseRentDeposits,
+    houseRentCashInHand,
+    // Manager Account: Bazar + Utilities + Optional Khala (Part 2)
+    hasKhala,
+    khalaMonthlyBill,
+    autoKhalaApplied,
+    totalUtilityEqual,
+    totalUtilityIndividual,
+    totalUtilityAndKhala,
+    utilityEqualPerActive,
+    totalManagerExpenses,
+    totalManagerDeposits,
+    totalMealDeposits: totalManagerDeposits,
+    managerCashInHand,
+    mealCashInHand: managerCashInHand,
+    // Totals & Breakdowns
+    totalDeposits,
+    totalFixedAll: totalUtilityAndKhala,
+    equalSharePerActive: utilityEqualPerActive,
     totalAllExpenses,
-    fixedByCategory: Array.from(fixedByCategory.entries()),
+    totalCashInHand: managerCashInHand + houseRentCashInHand,
+    fixedByCategory: Array.from(utilityByCategory.entries()),
+    utilityByCategory: Array.from(utilityByCategory.entries()),
     memberRows,
   };
 }
@@ -187,7 +237,6 @@ export function resolveEffectiveManagerId(monthlyManagers = [], mess, targetMont
     .filter((row) => row.month_key <= targetMonth)
     .sort((a, b) => b.month_key.localeCompare(a.month_key));
   if (eligible.length > 0) return eligible[0].manager_user_id;
-  // Only fall back to created_by if creator is actually a member of this mess (never a Super Admin)
   if (mess?.created_by && members.some((m) => m.user_id === mess.created_by && m.status === 'active')) {
     return mess.created_by;
   }
@@ -218,7 +267,6 @@ export function computeDayMealLiveSummary(members = [], mealsForDate = []) {
     const rec = recMap.get(m.user_id);
 
     if (!rec) {
-      // No OFF submitted and no manager override yet -> member's meals are running
       breakfastOn += 1;
       lunchOn += 1;
       dinnerOn += 1;
@@ -229,7 +277,6 @@ export function computeDayMealLiveSummary(members = [], mealsForDate = []) {
     const managerSaved = !rec.is_member_off;
     if (managerSaved) hasManagerEntry = true;
 
-    // Breakfast
     if (rec.off_breakfast) {
       breakfastOffNames.push(name);
     } else if (managerSaved) {
@@ -241,7 +288,6 @@ export function computeDayMealLiveSummary(members = [], mealsForDate = []) {
       breakfastOn += b >= 1 ? b : 1;
     }
 
-    // Lunch
     if (rec.off_lunch) {
       lunchOffNames.push(name);
     } else if (managerSaved) {
@@ -253,7 +299,6 @@ export function computeDayMealLiveSummary(members = [], mealsForDate = []) {
       lunchOn += l > 0 ? l : 1;
     }
 
-    // Dinner
     if (rec.off_dinner) {
       dinnerOffNames.push(name);
     } else if (managerSaved) {

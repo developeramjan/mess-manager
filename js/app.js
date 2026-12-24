@@ -608,19 +608,19 @@ function openActionModal(type, extraId = null) {
       `
     );
   } else if (type === 'fixed') {
+    const hasKhala = Boolean(ws.mess?.has_khala);
     openModal(
-      '🏠 ভাড়া / ইউটিলিটি বিল যোগ করুন',
+      '⚡ মেসের ইউটিলিটি / অন্যান্য খরচ যোগ করুন',
       `
       <form id="modal-form-fixed" class="form-grid">
         <div class="form-group">
-          <label class="form-label">বিলের ক্যাটাগরি *</label>
+          <label class="form-label">খরচের খাত *</label>
           <select class="form-select" name="category">
-            <option value="বাসা ভাড়া">বাসা ভাড়া</option>
             <option value="বিদ্যুৎ বিল">বিদ্যুৎ বিল</option>
             <option value="গ্যাস বিল">গ্যাস বিল</option>
             <option value="পানির বিল">পানির বিল</option>
             <option value="ওয়াইফাই বিল">ওয়াইফাই বিল</option>
-            <option value="বুয়া / খালা বিল">বুয়া / খালা বিল</option>
+            ${hasKhala ? '<option value="বুয়া / খালা বিল">বুয়া / খালা বিল</option>' : ''}
             <option value="ময়লা ও সার্ভিস">ময়লা ও সার্ভিস</option>
             <option value="অন্যান্য বিল">অন্যান্য বিল</option>
           </select>
@@ -631,7 +631,7 @@ function openActionModal(type, extraId = null) {
         </div>
         <div class="form-group full">
           <label class="form-label">বিবরণ / শিরোনাম *</label>
-          <input class="form-input" name="title" required placeholder="যেমন: বিদ্যুৎ মিটার রিচার্জ বা খালার বেতন" />
+          <input class="form-input" name="title" required placeholder="যেমন: বিদ্যুৎ মিটার রিচার্জ বা গ্যাস বিল" />
         </div>
         <div class="form-group">
           <label class="form-label">মোট টাকা *</label>
@@ -641,11 +641,11 @@ function openActionModal(type, extraId = null) {
           <label class="form-label">ভাগের ধরন *</label>
           <select class="form-select" name="split_type" id="fixed-split-type">
             <option value="equal">সবার মাঝে সমান ভাগ</option>
-            <option value="individual">নির্দিষ্ট একজনের বিল (যেমন সিট ভাড়া)</option>
+            <option value="individual">নির্দিষ্ট একজনের খরচ</option>
           </select>
         </div>
         <div class="form-group full hidden" id="fixed-target-wrap">
-          <label class="form-label">কোন সদস্যের বিল?</label>
+          <label class="form-label">কোন সদস্যের খরচ?</label>
           <select class="form-select" name="target_user_id">
             ${activeMembers
               .map(
@@ -660,7 +660,7 @@ function openActionModal(type, extraId = null) {
         </div>
         <div class="form-group full" style="display:flex;flex-direction:row;justify-content:flex-end;gap:10px;">
           <button type="button" class="btn btn-secondary" data-close-modal>বাতিল</button>
-          <button type="submit" class="btn btn-primary">💾 বিল সেভ করুন</button>
+          <button type="submit" class="btn btn-primary">💾 খরচ সেভ করুন</button>
         </div>
       </form>
       `
@@ -1604,25 +1604,37 @@ function bindGlobalEvents() {
     btn.addEventListener('click', () => openActionModal('edit-member', btn.dataset.editMember));
   });
 
-  // Onboarding: Register Mess
-  document.getElementById('form-register-mess')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const fd = new FormData(e.target);
-    try {
-      await registerMess({
-        name: String(fd.get('name')),
-        address: String(fd.get('address')),
-        contactPhone: String(fd.get('contactPhone')),
-        totalSeats: Number(fd.get('totalSeats')) || 10,
-        totalHouseRent: Number(fd.get('totalHouseRent')) || 0,
-        description: String(fd.get('description') || ''),
+  // Onboarding: Register Mess (toggle Khala bill field + submit)
+  const regMessForm = document.getElementById('form-register-mess');
+  if (regMessForm) {
+    regMessForm.querySelectorAll('input[name="hasKhala"]').forEach((radio) => {
+      radio.addEventListener('change', () => {
+        const isYes = regMessForm.querySelector('input[name="hasKhala"]:checked')?.value === 'true';
+        document.getElementById('reg-khala-bill-wrap')?.classList.toggle('hidden', !isYes);
       });
-      showToast('মেস রেজিস্ট্রেশন জমা হয়েছে! অ্যাডমিন অ্যাপ্রুভ করলে অ্যাক্টিভ হবে।', 'success');
-      await bootstrapApp();
-    } catch (err) {
-      showToast(err.message || 'রেজিস্ট্রেশন ব্যর্থ হয়েছে।', 'error');
-    }
-  });
+    });
+    regMessForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const hasKhala = fd.get('hasKhala') === 'true';
+      try {
+        await registerMess({
+          name: String(fd.get('name')),
+          address: String(fd.get('address')),
+          contactPhone: String(fd.get('contactPhone')),
+          totalSeats: Number(fd.get('totalSeats')) || 10,
+          totalHouseRent: Number(fd.get('totalHouseRent')) || 0,
+          hasKhala,
+          khalaMonthlyBill: hasKhala ? (Number(fd.get('khalaMonthlyBill')) || 0) : 0,
+          description: String(fd.get('description') || ''),
+        });
+        showToast('মেস রেজিস্ট্রেশন জমা হয়েছে! অ্যাডমিন অ্যাপ্রুভ করলে অ্যাক্টিভ হবে।', 'success');
+        await bootstrapApp();
+      } catch (err) {
+        showToast(err.message || 'রেজিস্ট্রেশন ব্যর্থ হয়েছে।', 'error');
+      }
+    });
+  }
 
   // Onboarding: Join Mess
   document.getElementById('form-join-mess')?.addEventListener('submit', async (e) => {
@@ -1939,54 +1951,61 @@ function bindGlobalEvents() {
     });
   });
 
-  // Auto-generate seat rents for all active members
-  document.getElementById('btn-generate-seat-rents')?.addEventListener('click', async () => {
-    const activeMembers = state.workspace.members.filter(
-      (m) => m.status === 'active' && Number(m.seat_rent) > 0
-    );
-    if (!activeMembers.length) {
-      showToast('প্রথমে সদস্য ট্যাব থেকে সবার সিট ভাড়া সেট করুন।', 'warning');
-      return;
-    }
-    const existingIds = new Set(
-      state.workspace.fixedExpenses
-        .filter((f) => f.category === 'বাসা ভাড়া' && f.split_type === 'individual')
-        .map((f) => f.target_user_id)
-    );
-    const toInsert = activeMembers
-      .filter((m) => !existingIds.has(m.user_id))
-      .map((m) => ({
-        mess_id: state.activeMessId,
-        month_key: state.selectedMonth,
-        category: 'বাসা ভাড়া',
-        title: `${m.room_no || m.profile?.full_name || 'সদস্য'} — মাসিক সিট ভাড়া`,
-        amount: Number(m.seat_rent),
-        split_type: 'individual',
-        target_user_id: m.user_id,
-        expense_date: `${state.selectedMonth}-01`,
-        note: 'অটো সিট ভাড়া',
-        created_by: state.user.id,
-      }));
-    if (!toInsert.length) {
-      showToast('এই মাসের সব সদস্যের সিট ভাড়া ইতোমধ্যেই যুক্ত আছে।', 'info');
-      return;
-    }
+  // Part 1: Inline House Rent Save (Single Category -> auto-divides among active members)
+  document.getElementById('form-house-rent')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const totalRent = Math.max(0, Number(fd.get('totalHouseRent')) || 0);
     try {
-      await addFixedExpensesBatch(toInsert);
+      await updateMessInfo(state.activeMessId, { total_house_rent: totalRent });
       await loadWorkspace();
       render();
-      showToast(`${toInsert.length} জন সদস্যের সিট ভাড়া যোগ করা হয়েছে!`, 'success');
+      showToast(`মোট বাসা ভাড়া ${formatMoney(totalRent)} সেভ হয়েছে এবং সবার মাঝে ভাগ হয়ে গেছে!`, 'success');
     } catch (err) {
-      showToast(err.message, 'error');
+      showToast(err.message || 'বাসা ভাড়া সেভ করা যায়নি।', 'error');
     }
   });
+
+  // Part 2: Inline Khala Active / Inactive Settings
+  const khalaForm = document.getElementById('form-khala-settings');
+  if (khalaForm) {
+    khalaForm.querySelectorAll('input[name="hasKhala"]').forEach((radio) => {
+      radio.addEventListener('change', () => {
+        const isYes = khalaForm.querySelector('input[name="hasKhala"]:checked')?.value === 'true';
+        document.getElementById('khala-bill-input-wrap')?.classList.toggle('hidden', !isYes);
+      });
+    });
+    khalaForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const hasKhala = fd.get('hasKhala') === 'true';
+      const bill = hasKhala ? Math.max(0, Number(fd.get('khalaMonthlyBill')) || 0) : 0;
+      try {
+        await updateMessInfo(state.activeMessId, {
+          has_khala: hasKhala,
+          khala_monthly_bill: bill,
+        });
+        await loadWorkspace();
+        render();
+        showToast(
+          hasKhala
+            ? `খালা অ্যাক্টিভ করা হয়েছে (মাসিক খরচ: ${formatMoney(bill)})!`
+            : 'খালা নাই সেট করা হয়েছে — খালার কোনো হিসাব যুক্ত হবে না।',
+          'success'
+        );
+      } catch (err) {
+        showToast(err.message || 'সেটিংস সেভ করা যায়নি।', 'error');
+      }
+    });
+  }
 
   // Summary Export CSV & Print
   document.getElementById('btn-print-sheet')?.addEventListener('click', () => window.print());
   document.getElementById('btn-export-csv')?.addEventListener('click', () => {
     const headers = [
-      'সদস্য', 'রুম', 'মোট মিল', 'মিল রেট', 'মিল খরচ', 'ম্যানেজারকে জমা', 'মিল ব্যালেন্স',
-      'ভাড়া ও ইউটিলিটি', 'বাসা ভাড়া জমা', 'চূড়ান্ত ব্যালেন্স',
+      'সদস্য', 'রুম', 'মোট মিল', 'মিল রেট', 'মিল খরচ',
+      state.accounting.hasKhala ? 'ইউটিলিটি ও খালা' : 'ইউটিলিটি',
+      'ম্যানেজারকে জমা', 'ম্যানেজার ব্যালেন্স', 'বাসা ভাড়া', 'বাসা ভাড়া জমা', 'চূড়ান্ত ব্যালেন্স',
     ];
     const rows = state.accounting.memberRows.map((r) => [
       r.name,
@@ -1994,10 +2013,11 @@ function bindGlobalEvents() {
       formatMeal(r.mealsCount),
       state.accounting.mealRate.toFixed(2),
       r.mealCost.toFixed(2),
-      r.mealDeposit.toFixed(2),
-      r.mealBalance.toFixed(2),
-      r.totalFixedShare.toFixed(2),
-      r.fixedDeposit.toFixed(2),
+      r.utilityShare.toFixed(2),
+      r.managerDeposit.toFixed(2),
+      r.managerBalance.toFixed(2),
+      r.houseRentShare.toFixed(2),
+      r.houseRentDeposit.toFixed(2),
       r.netBalance.toFixed(2),
     ]);
     exportToCsv(`mess-hisab-${state.selectedMonth}.csv`, headers, rows);
