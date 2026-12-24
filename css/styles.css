@@ -944,6 +944,10 @@ dialog.app-modal {
   overflow: hidden;
 }
 
+dialog.app-modal.modal-wide {
+  width: min(780px, calc(100vw - 24px));
+}
+
 dialog.app-modal::backdrop {
   background: rgba(15, 23, 42, 0.55);
   backdrop-filter: blur(3px);
@@ -1055,6 +1059,77 @@ dialog.app-modal::backdrop {
   font-weight: 800;
   letter-spacing: 0.1em;
   color: var(--primary);
+}
+
+/* Active Mess Directory & Seat Capacity Bar */
+.directory-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 16px;
+}
+
+.mess-dir-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  box-shadow: var(--shadow-sm);
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.mess-dir-card:hover {
+  border-color: var(--primary);
+  box-shadow: var(--shadow-md);
+}
+
+.mess-dir-card.is-full {
+  opacity: 0.86;
+}
+
+.seat-bar-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.seat-bar-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 99px;
+  background: var(--surface-hover);
+  overflow: hidden;
+}
+
+.seat-bar-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: var(--primary);
+  transition: width 0.25s ease;
+}
+
+.seat-bar-fill.full {
+  background: var(--danger);
+}
+
+.bulk-row {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr 0.9fr 0.85fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
+@media (max-width: 640px) {
+  .bulk-row {
+    grid-template-columns: 1fr 1fr;
+    padding: 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface-2);
+  }
 }
 
 .mobile-menu-btn {

@@ -428,26 +428,95 @@ export async function registerMess({ name, address, contactPhone, totalSeats, de
   return data;
 }
 
-export async function requestJoinMess({ joinCode, roomNo, phone }) {
+export async function fetchActiveMessesDirectory(userId) {
+  if (demoActive) {
+    const db = ensureDemoDb();
+    const profMap = new Map(db.profiles.map((p) => [p.id, p]));
+    const curMonth = getCurrentDhakaMonth();
+    return db.messes
+      .filter((m) => m.status === 'active')
+      .map((m) => {
+        const occupied = db.mess_members.filter(
+          (mm) => mm.mess_id === m.id && mm.status === 'active'
+        ).length;
+        const mgrId = resolveEffectiveManagerId(
+          db.monthly_managers.filter((x) => x.mess_id === m.id),
+          m,
+          curMonth
+        );
+        const myRow = db.mess_members.find(
+          (mm) => mm.mess_id === m.id && mm.user_id === userId
+        );
+        return {
+          id: m.id,
+          name: m.name,
+          address: m.address,
+          contact_phone: m.contact_phone,
+          description: m.description,
+          total_seats: m.total_seats,
+          occupied_seats: occupied,
+          available_seats: Math.max(m.total_seats - occupied, 0),
+          manager_name: profMap.get(mgrId)?.full_name || 'ম্যানেজার',
+          my_membership_status: myRow?.status || null,
+          created_at: m.created_at,
+        };
+      })
+      .sort((a, b) => b.available_seats - a.available_seats);
+  }
+
+  const sb = await getSupabase();
+  const { data, error } = await sb.rpc('list_active_messes_directory');
+  if (error) throw error;
+  return data || [];
+}
+
+export async function requestJoinMessById({ messId, roomNo, phone }) {
   if (demoActive) {
     const db = ensureDemoDb();
     const user = getDemoCurrentUser(db);
-    const mess = db.messes.find((m) => m.join_code.toUpperCase() === joinCode.trim().toUpperCase());
-    if (!mess) throw new Error('এই ইনভাইট কোডে কোনো মেস পাওয়া যায়নি।');
-    if (mess.status !== 'active') throw new Error('এই মেসটি এখনো অ্যাপ্রুভ হয়নি।');
+    const mess = db.messes.find((m) => m.id === messId);
+    if (!mess || mess.status !== 'active') throw new Error('এই মেসটি অ্যাক্টিভ নয়।');
     const existing = db.mess_members.find((m) => m.mess_id === mess.id && m.user_id === user.id);
-    if (existing) throw new Error('আপনি ইতোমধ্যেই এই মেসের সাথে যুক্ত আছেন।');
-    db.mess_members.push({
-      id: makeId('dm'),
-      mess_id: mess.id,
-      user_id: user.id,
-      status: 'pending',
-      room_no: roomNo || '',
-      seat_rent: 0,
-      joined_at: new Date().toISOString(),
-    });
+    if (existing && existing.status === 'active') throw new Error('আপনি ইতোমধ্যেই এই মেসের সদস্য।');
+    if (existing && existing.status === 'pending') throw new Error('আপনার যোগদানের অনুরোধ ইতোমধ্যেই পাঠানো হয়েছে।');
+    const occupied = db.mess_members.filter((m) => m.mess_id === mess.id && m.status === 'active').length;
+    if (occupied >= mess.total_seats) {
+      throw new Error(`দুঃখিত! "${mess.name}"-এ কোনো সিট খালি নেই (সব ${mess.total_seats} টি সিট পূর্ণ)।`);
+    }
+    if (existing) {
+      existing.status = 'pending';
+      existing.room_no = roomNo || '';
+    } else {
+      db.mess_members.push({
+        id: makeId('dm'),
+        mess_id: mess.id,
+        user_id: user.id,
+        status: 'pending',
+        room_no: roomNo || '',
+        seat_rent: 0,
+        joined_at: new Date().toISOString(),
+      });
+    }
     saveDemoDb(db);
     return { mess_id: mess.id, mess_name: mess.name, status: 'pending' };
+  }
+
+  const sb = await getSupabase();
+  const { data, error } = await sb.rpc('request_join_mess_by_id', {
+    p_mess_id: messId,
+    p_room_no: roomNo || '',
+    p_phone: phone || '',
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function requestJoinMess({ joinCode, roomNo, phone }) {
+  if (demoActive) {
+    const db = ensureDemoDb();
+    const mess = db.messes.find((m) => m.join_code.toUpperCase() === joinCode.trim().toUpperCase());
+    if (!mess) throw new Error('এই ইনভাইট কোডে কোনো মেস পাওয়া যায়নি।');
+    return requestJoinMessById({ messId: mess.id, roomNo, phone });
   }
 
   const sb = await getSupabase();
@@ -832,16 +901,106 @@ export async function reviewMemberJoinRequest(memberRowId, approve) {
   if (error) throw error;
 }
 
+export async function managerAddMember({
+  messId,
+  fullName,
+  phone = '',
+  roomNo = '',
+  seatRent = 0,
+  email = '',
+  bloodGroup = '',
+  homeDistrict = '',
+  emergencyContact = '',
+}) {
+  if (demoActive) {
+    const db = ensureDemoDb();
+    const mess = db.messes.find((m) => m.id === messId);
+    if (!mess) throw new Error('মেস পাওয়া যায়নি।');
+    const occupied = db.mess_members.filter((m) => m.mess_id === messId && m.status === 'active').length;
+    if (occupied >= mess.total_seats) {
+      throw new Error(`মেসের সব সিট পূর্ণ হয়ে গেছে (মোট সিট: ${mess.total_seats})।`);
+    }
+    const uid = makeId('demo-manual');
+    db.profiles.push({
+      id: uid,
+      is_manual: true,
+      email: email.trim().toLowerCase(),
+      full_name: fullName.trim(),
+      avatar_url: '',
+      phone: phone.trim(),
+      blood_group: bloodGroup.trim(),
+      home_district: homeDistrict.trim(),
+      emergency_contact: emergencyContact.trim(),
+    });
+    const mem = {
+      id: makeId('dm'),
+      mess_id: messId,
+      user_id: uid,
+      status: 'active',
+      room_no: roomNo.trim(),
+      seat_rent: Number(seatRent) || 0,
+      joined_at: new Date().toISOString(),
+    };
+    db.mess_members.push(mem);
+    saveDemoDb(db);
+    return { member_row_id: mem.id, user_id: uid };
+  }
+
+  const sb = await getSupabase();
+  const { data, error } = await sb.rpc('manager_add_member', {
+    p_mess_id: messId,
+    p_full_name: fullName,
+    p_phone: phone,
+    p_room_no: roomNo,
+    p_seat_rent: Number(seatRent) || 0,
+    p_email: email,
+    p_blood_group: bloodGroup,
+    p_home_district: homeDistrict,
+    p_emergency_contact: emergencyContact,
+  });
+  if (error) throw error;
+  return data;
+}
+
 export async function updateMessMember(memberRowId, updates) {
   if (demoActive) {
     const db = ensureDemoDb();
     const row = db.mess_members.find((m) => m.id === memberRowId);
-    if (row) Object.assign(row, updates);
+    if (row) {
+      if (updates.status === 'active' && row.status !== 'active') {
+        const mess = db.messes.find((x) => x.id === row.mess_id);
+        const occ = db.mess_members.filter((x) => x.mess_id === row.mess_id && x.status === 'active').length;
+        if (mess && occ >= mess.total_seats) throw new Error('মেসের সব সিট পূর্ণ হয়ে গেছে।');
+      }
+      row.room_no = updates.room_no ?? row.room_no;
+      row.seat_rent = updates.seat_rent ?? row.seat_rent;
+      row.status = updates.status ?? row.status;
+      const prof = db.profiles.find((p) => p.id === row.user_id);
+      if (prof?.is_manual) {
+        if (updates.full_name) prof.full_name = updates.full_name;
+        if (updates.phone !== undefined) prof.phone = updates.phone;
+        if (updates.email !== undefined) prof.email = updates.email;
+        if (updates.blood_group !== undefined) prof.blood_group = updates.blood_group;
+        if (updates.home_district !== undefined) prof.home_district = updates.home_district;
+        if (updates.emergency_contact !== undefined) prof.emergency_contact = updates.emergency_contact;
+      }
+    }
     saveDemoDb(db);
     return;
   }
   const sb = await getSupabase();
-  const { error } = await sb.from('mess_members').update(updates).eq('id', memberRowId);
+  const { error } = await sb.rpc('manager_update_member', {
+    p_member_row_id: memberRowId,
+    p_room_no: updates.room_no ?? '',
+    p_seat_rent: Number(updates.seat_rent) || 0,
+    p_status: updates.status ?? 'active',
+    p_full_name: updates.full_name ?? null,
+    p_phone: updates.phone ?? null,
+    p_email: updates.email ?? null,
+    p_blood_group: updates.blood_group ?? null,
+    p_home_district: updates.home_district ?? null,
+    p_emergency_contact: updates.emergency_contact ?? null,
+  });
   if (error) throw error;
 }
 

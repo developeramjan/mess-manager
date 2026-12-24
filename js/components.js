@@ -97,10 +97,19 @@ export function renderAuthScreen() {
 }
 
 // ============================================================================
-// 2. ONBOARDING / PENDING APPROVAL SCREEN
+// 2. ONBOARDING / ACTIVE MESS DIRECTORY / REGISTRATION SCREEN
 // ============================================================================
 export function renderOnboardingScreen(state) {
-  const { profile, isSuperAdmin, myMesses } = state;
+  const {
+    profile,
+    isSuperAdmin,
+    myMesses,
+    workspace,
+    activeMessesDirectory = [],
+    onboardingTab = 'browse',
+    dirSearch = '',
+    dirOnlyAvailable = false,
+  } = state;
 
   const statusCards = (myMesses || [])
     .map(({ mess, membership }) => {
@@ -115,6 +124,8 @@ export function renderOnboardingScreen(state) {
         infoLine = `এই মেসটি সাময়িকভাবে স্থগিত রয়েছে। ${mess.admin_note ? 'নোট: ' + mess.admin_note : ''}`;
       } else if (membership.status === 'pending') {
         infoLine = 'আপনার মেসে যোগদানের অনুরোধটি পাঠানো হয়েছে। মেসের বর্তমান ম্যানেজার অ্যাপ্রুভ করলেই আপনি ভেতরে ঢুকতে পারবেন।';
+      } else if (membership.status === 'active') {
+        infoLine = `আপনি এই মেসের সক্রিয় সদস্য (মোট সিট: ${mess.total_seats} টি)।`;
       }
       return `
         <div class="card">
@@ -141,14 +152,190 @@ export function renderOnboardingScreen(state) {
     })
     .join('');
 
+  // Filter Active Messes Directory
+  const q = dirSearch.trim().toLowerCase();
+  const filteredDir = activeMessesDirectory.filter((m) => {
+    if (dirOnlyAvailable && m.available_seats <= 0) return false;
+    if (!q) return true;
+    return (
+      (m.name || '').toLowerCase().includes(q) ||
+      (m.address || '').toLowerCase().includes(q) ||
+      (m.manager_name || '').toLowerCase().includes(q) ||
+      (m.description || '').toLowerCase().includes(q)
+    );
+  });
+
+  const browseTabHtml = `
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">🏘️ চলমান অ্যাক্টিভ মেসসমূহ (${activeMessesDirectory.length} টি)</h2>
+          <p class="card-subtitle">আপনার পছন্দের মেসের ঠিকানা, ম্যানেজার ও খালি সিট দেখে সরাসরি যোগদানের অনুরোধ পাঠান।</p>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-directory">🔄 রিফ্রেশ</button>
+      </div>
+
+      <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:16px;">
+        <input
+          type="search"
+          id="dir-search-input"
+          class="form-input"
+          style="flex:1;min-width:220px;"
+          placeholder="🔍 মেসের নাম, এলাকা বা ঠিকানা দিয়ে খুঁজুন..."
+          value="${escapeHtml(dirSearch)}"
+        />
+        <label style="display:inline-flex;align-items:center;gap:7px;cursor:pointer;font-size:0.9rem;font-weight:600;white-space:nowrap;">
+          <input type="checkbox" id="dir-only-available" ${dirOnlyAvailable ? 'checked' : ''} />
+          <span>শুধু খালি সিট আছে</span>
+        </label>
+      </div>
+
+      ${
+        filteredDir.length
+          ? `
+        <div class="directory-grid">
+          ${filteredDir
+            .map((m) => {
+              const isFull = m.available_seats <= 0;
+              const pct = Math.min(100, Math.round(((m.occupied_seats || 0) / Math.max(m.total_seats || 1, 1)) * 100));
+              let actionBtn = '';
+              if (m.my_membership_status === 'active') {
+                actionBtn = `<button type="button" class="btn btn-primary btn-sm" style="width:100%;" data-select-mess="${escapeHtml(m.id)}">✓ আপনি সদস্য — প্রবেশ করুন →</button>`;
+              } else if (m.my_membership_status === 'pending') {
+                actionBtn = `<button type="button" class="btn btn-secondary btn-sm" style="width:100%;" disabled>⏳ আপনার অনুরোধ পেন্ডিং আছে</button>`;
+              } else if (isFull) {
+                actionBtn = `<button type="button" class="btn btn-secondary btn-sm" style="width:100%;" disabled>🚫 সিট পূর্ণ — যুক্ত হওয়া যাবে না</button>`;
+              } else {
+                actionBtn = `<button type="button" class="btn btn-primary btn-sm" style="width:100%;" data-join-direct="${escapeHtml(m.id)}">🤝 এই মেসে যোগ দিন (${m.available_seats} টি সিট খালি)</button>`;
+              }
+
+              return `
+                <article class="mess-dir-card ${isFull ? 'is-full' : ''}">
+                  <div>
+                    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:8px;">
+                      <h3 style="margin:0;font-size:1.05rem;">🏠 ${escapeHtml(m.name)}</h3>
+                      <span class="badge ${isFull ? 'badge-danger' : 'badge-success'}">
+                        ${isFull ? '🚫 সিট পূর্ণ' : `✅ ${m.available_seats} সিট খালি`}
+                      </span>
+                    </div>
+                    <div class="text-muted" style="font-size:0.86rem;display:grid;gap:4px;">
+                      <div>📍 ${escapeHtml(m.address || 'ঠিকানা উল্লেখ নেই')}</div>
+                      <div>👑 ম্যানেজার: <strong>${escapeHtml(m.manager_name || 'ম্যানেজার')}</strong></div>
+                      <div>📞 যোগাযোগ: ${escapeHtml(m.contact_phone || '—')}</div>
+                    </div>
+                    ${m.description ? `<p class="text-muted" style="margin:8px 0 0;font-size:0.84rem;">${escapeHtml(m.description)}</p>` : ''}
+                  </div>
+
+                  <div class="stack" style="gap:10px;">
+                    <div class="seat-bar-wrap">
+                      <div style="display:flex;justify-content:space-between;font-size:0.8rem;font-weight:600;">
+                        <span>সিট অবস্থা: ${m.occupied_seats} / ${m.total_seats} জন</span>
+                        <span class="${isFull ? 'text-danger' : 'text-success'}">${isFull ? 'কোনো সিট খালি নেই' : `${m.available_seats} টি খালি`}</span>
+                      </div>
+                      <div class="seat-bar-track">
+                        <div class="seat-bar-fill ${isFull ? 'full' : ''}" style="width:${pct}%"></div>
+                      </div>
+                    </div>
+                    ${actionBtn}
+                  </div>
+                </article>
+              `;
+            })
+            .join('')}
+        </div>
+      `
+          : `
+        <div class="empty-state">
+          <div class="empty-state-icon">🏘️</div>
+          ${
+            activeMessesDirectory.length === 0
+              ? 'এখনো কোনো অ্যাক্টিভ মেস পাওয়া যায়নি। আপনি চাইলে "নতুন মেস রেজিস্ট্রেশন" ট্যাব থেকে আপনার মেস তৈরি করতে পারেন!'
+              : 'আপনার সার্চ বা ফিল্টার অনুযায়ী কোনো মেস পাওয়া যায়নি।'
+          }
+        </div>
+      `
+      }
+    </div>
+  `;
+
+  const registerTabHtml = `
+    <div class="card" style="max-width:680px;margin:0 auto;width:100%;">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">✨ নতুন মেস রেজিস্ট্রেশন করুন</h2>
+          <p class="card-subtitle">রেজিস্ট্রেশন করলে সুপার অ্যাডমিন অ্যাপ্রুভ করবেন, এরপর মেস অ্যাক্টিভ হবে এবং আপনি ম্যানেজার হিসেবে সদস্য যুক্ত করতে পারবেন।</p>
+        </div>
+      </div>
+      <form id="form-register-mess" class="form-grid">
+        <div class="form-group full">
+          <label class="form-label" for="reg-mess-name">মেসের নাম *</label>
+          <input class="form-input" id="reg-mess-name" name="name" required placeholder="যেমন: স্বপ্ননীড় ছাত্রাবাস" />
+        </div>
+        <div class="form-group full">
+          <label class="form-label" for="reg-mess-address">মেসের ঠিকানা ও এলাকা *</label>
+          <input class="form-input" id="reg-mess-address" name="address" required placeholder="বাসা নং, রোড, এলাকা, শহর" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="reg-mess-phone">যোগাযোগের মোবাইল *</label>
+          <input class="form-input" id="reg-mess-phone" name="contactPhone" required placeholder="017XXXXXXXX" value="${escapeHtml(profile?.phone || '')}" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="reg-mess-seats">মেসের মোট সিট সংখ্যা (ম্যানেজারসহ) *</label>
+          <input class="form-input" id="reg-mess-seats" name="totalSeats" type="number" min="1" max="500" required placeholder="যেমন: 10" value="10" />
+          <small class="text-muted" style="font-size:0.77rem;">সিট পূর্ণ হয়ে গেলে নতুন কেউ এই মেসে যুক্ত হতে পারবে না।</small>
+        </div>
+        <div class="form-group full">
+          <label class="form-label" for="reg-mess-desc">মেস সম্পর্কে তথ্য (খাবার, রুম সুবিধা ইত্যাদি)</label>
+          <textarea class="form-textarea" id="reg-mess-desc" name="description" placeholder="রুমের ধরন, খাবার নিয়ম, মিল সিস্টেম বা আশপাশের তথ্য..."></textarea>
+        </div>
+        <div class="form-group full">
+          <button type="submit" class="btn btn-primary" style="width:100%;">📩 রেজিস্ট্রেশন জমা দিন</button>
+        </div>
+      </form>
+    </div>
+  `;
+
+  const codeTabHtml = `
+    <div class="card" style="max-width:560px;margin:0 auto;width:100%;">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">🔑 ইনভাইট কোড দিয়ে মেসে যোগ দিন</h2>
+          <p class="card-subtitle">মেসের ম্যানেজারের দেওয়া ইনভাইট কোড ব্যবহার করে সরাসরি যোগদানের অনুরোধ পাঠান (সিট খালি থাকা সাপেক্ষে)।</p>
+        </div>
+      </div>
+      <form id="form-join-mess" class="form-grid">
+        <div class="form-group full">
+          <label class="form-label" for="join-code">মেস ইনভাইট কোড *</label>
+          <input class="form-input" id="join-code" name="joinCode" required placeholder="যেমন: MS-7K4P9X" style="text-transform:uppercase;letter-spacing:0.06em;font-weight:700;" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="join-room">রুম / সিট নং</label>
+          <input class="form-input" id="join-room" name="roomNo" placeholder="যেমন: রুম ১০২ (সিট এ)" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="join-phone">আপনার মোবাইল নম্বর</label>
+          <input class="form-input" id="join-phone" name="phone" placeholder="017XXXXXXXX" value="${escapeHtml(profile?.phone || '')}" />
+        </div>
+        <div class="form-group full">
+          <button type="submit" class="btn btn-primary" style="width:100%;">🤝 যোগদানের অনুরোধ পাঠান</button>
+        </div>
+      </form>
+    </div>
+  `;
+
   return `
-    <div style="min-height:100dvh;background:var(--bg);padding-bottom:40px;">
+    <div style="min-height:100dvh;background:var(--bg);padding-bottom:48px;">
       <header class="topbar">
         <div class="topbar-left">
-          <div class="brand-logo" style="width:34px;height:34px;font-size:1rem;">ম</div>
+          <div class="brand-logo" style="width:34px;height:34px;font-size:1rem;">মে</div>
           <h1 class="topbar-title">${escapeHtml(CONFIG.APP_NAME)}</h1>
         </div>
         <div class="topbar-right">
+          ${
+            workspace
+              ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-back-to-mess">← আমার মেসে ফিরুন</button>`
+              : ''
+          }
           ${
             isSuperAdmin
               ? `<button type="button" class="btn btn-primary btn-sm" data-open-admin="true">🛡️ সুপার অ্যাডমিন প্যানেল</button>`
@@ -166,80 +353,19 @@ export function renderOnboardingScreen(state) {
       <div class="onboarding-container stack">
         ${
           statusCards
-            ? `<div class="stack"><h2 style="margin:0;font-size:1.15rem;">আপনার মেস স্ট্যাটাস</h2>${statusCards}</div>`
+            ? `<div class="stack"><h2 style="margin:0;font-size:1.12rem;">আপনার মেস স্ট্যাটাস</h2>${statusCards}</div>`
             : ''
         }
 
-        <div class="grid-2">
-          <!-- Register New Mess -->
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <h2 class="card-title">✨ নতুন মেস রেজিস্ট্রেশন করুন</h2>
-                <p class="card-subtitle">রেজিস্ট্রেশন করলে অ্যাডমিন যাচাই করে অ্যাপ্রুভ করবেন, এরপর মেস অ্যাক্টিভ হবে।</p>
-              </div>
-            </div>
-            <form id="form-register-mess" class="form-grid">
-              <div class="form-group full">
-                <label class="form-label" for="reg-mess-name">মেসের নাম *</label>
-                <input class="form-input" id="reg-mess-name" name="name" required placeholder="যেমন: স্বপ্ননীড় ছাত্রাবাস" />
-              </div>
-              <div class="form-group full">
-                <label class="form-label" for="reg-mess-address">মেসের ঠিকানা *</label>
-                <input class="form-input" id="reg-mess-address" name="address" required placeholder="বাসা নং, রোড, এলাকা, শহর" />
-              </div>
-              <div class="form-group">
-                <label class="form-label" for="reg-mess-phone">যোগাযোগের মোবাইল *</label>
-                <input class="form-input" id="reg-mess-phone" name="contactPhone" required placeholder="017XXXXXXXX" value="${escapeHtml(profile?.phone || '')}" />
-              </div>
-              <div class="form-group">
-                <label class="form-label" for="reg-mess-seats">মোট সিট সংখ্যা</label>
-                <input class="form-input" id="reg-mess-seats" name="totalSeats" type="number" min="1" max="500" value="10" />
-              </div>
-              <div class="form-group full">
-                <label class="form-label" for="reg-mess-desc">মেস সম্পর্কে তথ্য (ঐচ্ছিক)</label>
-                <textarea class="form-textarea" id="reg-mess-desc" name="description" placeholder="খাবার নিয়ম, মিল সিস্টেম বা অন্যান্য তথ্য..."></textarea>
-              </div>
-              <div class="form-group full">
-                <button type="submit" class="btn btn-primary" style="width:100%;">📩 রেজিস্ট্রেশন জমা দিন</button>
-              </div>
-            </form>
-          </div>
-
-          <!-- Join Existing Mess -->
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <h2 class="card-title">🔑 বিদ্যমান মেসে যোগ দিন</h2>
-                <p class="card-subtitle">আপনার মেসের ম্যানেজারের কাছ থেকে ইনভাইট কোড নিয়ে নিচে দিন।</p>
-              </div>
-            </div>
-            <form id="form-join-mess" class="form-grid">
-              <div class="form-group full">
-                <label class="form-label" for="join-code">মেস ইনভাইট কোড *</label>
-                <input class="form-input" id="join-code" name="joinCode" required placeholder="যেমন: MS-7K4P9X" style="text-transform:uppercase;letter-spacing:0.06em;font-weight:700;" />
-              </div>
-              <div class="form-group">
-                <label class="form-label" for="join-room">রুম / সিট নং</label>
-                <input class="form-input" id="join-room" name="roomNo" placeholder="যেমন: রুম ১০২ (সিট এ)" />
-              </div>
-              <div class="form-group">
-                <label class="form-label" for="join-phone">আপনার মোবাইল নম্বর</label>
-                <input class="form-input" id="join-phone" name="phone" placeholder="017XXXXXXXX" value="${escapeHtml(profile?.phone || '')}" />
-              </div>
-              <div class="form-group full">
-                <button type="submit" class="btn btn-secondary" style="width:100%;">🤝 যোগদানের অনুরোধ পাঠান</button>
-              </div>
-            </form>
-
-            <div class="alert alert-info" style="margin-top:18px;">
-              <span>ℹ️</span>
-              <div style="font-size:0.85rem;">
-                অনুরোধ পাঠানোর পর আপনার মেসের বর্তমান ম্যানেজার <strong>সদস্য</strong> ট্যাব থেকে অ্যাপ্রুভ করলেই আপনি মেসের সব হিসাব দেখতে পারবেন।
-              </div>
-            </div>
+        <div style="display:flex;justify-content:center;">
+          <div class="tabs" style="flex-wrap:wrap;">
+            <button type="button" class="tab-btn ${onboardingTab === 'browse' ? 'active' : ''}" data-onboarding-tab="browse">🏘️ অ্যাক্টিভ মেস খুঁজুন (${activeMessesDirectory.length})</button>
+            <button type="button" class="tab-btn ${onboardingTab === 'register' ? 'active' : ''}" data-onboarding-tab="register">✨ নতুন মেস রেজিস্ট্রেশন</button>
+            <button type="button" class="tab-btn ${onboardingTab === 'code' ? 'active' : ''}" data-onboarding-tab="code">🔑 ইনভাইট কোড</button>
           </div>
         </div>
+
+        ${onboardingTab === 'register' ? registerTabHtml : onboardingTab === 'code' ? codeTabHtml : browseTabHtml}
       </div>
     </div>
   `;
@@ -1266,6 +1392,9 @@ export function renderMembersView(state) {
   const isCurrentManager = workspace.currentManagerId === profile.id;
   const activeMembers = workspace.members.filter((m) => m.status === 'active');
   const pendingMembers = workspace.members.filter((m) => m.status === 'pending');
+  const leftMembers = workspace.members.filter((m) => m.status === 'left');
+  const availableSeats = Math.max((mess.total_seats || 0) - activeMembers.length, 0);
+  const seatPct = Math.min(100, Math.round((activeMembers.length / Math.max(mess.total_seats || 1, 1)) * 100));
 
   return `
     <div class="stack">
@@ -1283,9 +1412,19 @@ export function renderMembersView(state) {
                 : ''
             }
           </div>
-          <div style="display:grid;gap:8px;font-size:0.92rem;">
+          <div style="display:grid;gap:10px;font-size:0.92rem;">
             <div><strong>যোগাযোগ:</strong> ${escapeHtml(mess.contact_phone || '—')}</div>
-            <div><strong>মোট সিট:</strong> ${mess.total_seats} টি • <strong>বর্তমান সদস্য:</strong> ${activeMembers.length} জন</div>
+            <div class="seat-bar-wrap">
+              <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.88rem;">
+                <span><strong>সিট অবস্থা:</strong> ${activeMembers.length} / ${mess.total_seats} জন</span>
+                <span class="badge ${availableSeats > 0 ? 'badge-success' : 'badge-danger'}">
+                  ${availableSeats > 0 ? `✅ ${availableSeats} টি সিট খালি` : '🚫 সব সিট পূর্ণ'}
+                </span>
+              </div>
+              <div class="seat-bar-track">
+                <div class="seat-bar-fill ${availableSeats === 0 ? 'full' : ''}" style="width:${seatPct}%"></div>
+              </div>
+            </div>
             ${mess.description ? `<div class="text-muted">${escapeHtml(mess.description)}</div>` : ''}
           </div>
         </div>
@@ -1294,7 +1433,7 @@ export function renderMembersView(state) {
           <div class="card-header" style="margin-bottom:10px;">
             <div>
               <h2 class="card-title">🔑 নতুন সদস্য যুক্ত করার ইনভাইট কোড</h2>
-              <p class="card-subtitle">এই কোডটি আপনার রুমমেটদের দিন, তারা Google লগইন করে মেসে যোগদানের অনুরোধ পাঠাতে পারবে।</p>
+              <p class="card-subtitle">এই কোডটি রুমমেটদের দিন, অথবা নিচে থেকে আপনি নিজেই ম্যানুয়ালি সবাইকে যুক্ত করুন।</p>
             </div>
           </div>
           <div class="invite-box">
@@ -1327,7 +1466,7 @@ export function renderMembersView(state) {
                   </div>
                 </div>
                 <div style="display:flex;gap:8px;">
-                  <button type="button" class="btn btn-success btn-sm" data-review-member="${escapeHtml(pm.id)}" data-approve="true">✓ অ্যাপ্রুভ করুন</button>
+                  <button type="button" class="btn btn-success btn-sm" data-review-member="${escapeHtml(pm.id)}" data-approve="true" ${availableSeats <= 0 ? 'disabled title="সিট পূর্ণ"' : ''}>✓ অ্যাপ্রুভ করুন</button>
                   <button type="button" class="btn btn-danger btn-sm" data-review-member="${escapeHtml(pm.id)}" data-approve="false">✕ বাতিল</button>
                 </div>
               </div>
@@ -1344,9 +1483,25 @@ export function renderMembersView(state) {
       <div class="card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">👥 মেসের সকল সদস্যের তথ্য (${activeMembers.length} জন)</h2>
-            <p class="card-subtitle">মেসের সবাই সবার যোগাযোগ নম্বর, রুম, রক্তের গ্রুপ ও জরুরি নম্বর দেখতে পারবে।</p>
+            <h2 class="card-title">👥 মেসের সকল সদস্য (${activeMembers.length} / ${mess.total_seats} সিট)</h2>
+            <p class="card-subtitle">ম্যানেজার চাইলে মেসের সব সদস্যকে ম্যানুয়ালি এককভাবে বা একসাথে যুক্ত করতে পারবেন।</p>
           </div>
+          ${
+            isCurrentManager
+              ? `
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              ${
+                availableSeats <= 0
+                  ? `<span class="badge badge-danger">সিট পূর্ণ — আরও যোগ করতে মোট সিট বাড়ান</span>`
+                  : `
+                <button type="button" class="btn btn-primary btn-sm" data-open-modal="add-member">+ সদস্য যোগ করুন</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-open-modal="bulk-add-members">👥 একসাথে একাধিক যোগ করুন</button>
+              `
+              }
+            </div>
+          `
+              : ''
+          }
         </div>
         <div class="table-wrap">
           <table class="data-table">
@@ -1366,6 +1521,7 @@ export function renderMembersView(state) {
               ${activeMembers
                 .map((m) => {
                   const isMgr = m.user_id === workspace.currentManagerId;
+                  const isManual = Boolean(m.profile?.is_manual);
                   return `
                     <tr>
                       <td>
@@ -1375,8 +1531,9 @@ export function renderMembersView(state) {
                             <div style="font-weight:700;">
                               ${escapeHtml(m.profile?.full_name || 'সদস্য')}
                               ${isMgr ? `<span class="badge badge-primary" style="margin-left:4px;">👑 ম্যানেজার</span>` : ''}
+                              ${isManual ? `<span class="badge badge-muted" style="margin-left:4px;" title="ম্যানেজার দ্বারা ম্যানুয়ালি যুক্ত">ম্যানুয়াল</span>` : ''}
                             </div>
-                            <div class="text-muted" style="font-size:0.76rem;">${escapeHtml(m.profile?.email || '')}</div>
+                            <div class="text-muted" style="font-size:0.76rem;">${escapeHtml(m.profile?.email || (isManual ? 'ইমেইল যুক্ত হয়নি' : ''))}</div>
                           </div>
                         </div>
                       </td>
@@ -1398,7 +1555,36 @@ export function renderMembersView(state) {
             </tbody>
           </table>
         </div>
+        ${
+          isCurrentManager
+            ? `<p class="text-muted" style="margin:12px 0 0;font-size:0.82rem;">💡 টিপস: ম্যানুয়াল সদস্য যোগ করার সময় তার Gmail দিলে, সে পরে Google দিয়ে লগইন করলেই অটোমেটিক তার সব মিল ও হিসাবের সাথে যুক্ত হয়ে যাবে।</p>`
+            : ''
+        }
       </div>
+
+      ${
+        isCurrentManager && leftMembers.length
+          ? `
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title text-muted">প্রাক্তন সদস্য (${leftMembers.length} জন)</h3>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;">
+            ${leftMembers
+              .map(
+                (lm) => `
+              <div style="display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--border);border-radius:10px;">
+                <span>${escapeHtml(lm.profile?.full_name || 'সদস্য')}</span>
+                <button type="button" class="btn btn-secondary btn-sm" data-edit-member="${escapeHtml(lm.id)}">এডিট / পুনরায় চালু</button>
+              </div>
+            `
+              )
+              .join('')}
+          </div>
+        </div>
+      `
+          : ''
+      }
     </div>
   `;
 }
@@ -1516,12 +1702,13 @@ export function renderManagersView(state) {
               <label class="form-label" for="assign-member">ম্যানেজার নির্বাচন করুন</label>
               <select class="form-select" id="assign-member" name="newManagerId" required>
                 ${activeMembers
-                  .map(
-                    (m) =>
-                      `<option value="${escapeHtml(m.user_id)}" ${nextMgrRow?.manager_user_id === m.user_id ? 'selected' : ''}>${escapeHtml(m.profile?.full_name || 'সদস্য')} (${escapeHtml(m.room_no || 'সদস্য')})</option>`
-                  )
+                  .map((m) => {
+                    const isMan = Boolean(m.profile?.is_manual);
+                    return `<option value="${escapeHtml(m.user_id)}" ${nextMgrRow?.manager_user_id === m.user_id ? 'selected' : ''} ${isMan ? 'disabled' : ''}>${escapeHtml(m.profile?.full_name || 'সদস্য')} (${escapeHtml(m.room_no || 'সদস্য')})${isMan ? ' — গুগল লগইন করেননি' : ''}</option>`;
+                  })
                   .join('')}
               </select>
+              <small class="text-muted" style="font-size:0.76rem;">পরবর্তী ম্যানেজার হতে হলে সদস্যকে গুগল দিয়ে লগইন করা থাকতে হবে।</small>
             </div>
             <div class="form-group full">
               <label class="form-label" for="assign-note">মন্তব্য (ঐচ্ছিক)</label>

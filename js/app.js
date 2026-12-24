@@ -15,14 +15,17 @@ import {
   deleteNotification,
   disableDemoMode,
   enableDemoMode,
+  fetchActiveMessesDirectory,
   fetchMessWorkspaceData,
   fetchMyMesses,
   fetchSessionContext,
   getDemoRole,
   isDemoMode,
+  managerAddMember,
   markNotificationsRead,
   registerMess,
   requestJoinMess,
+  requestJoinMessById,
   resetDemoDb,
   reviewMemberJoinRequest,
   saveDailyMealsBatch,
@@ -77,6 +80,10 @@ const state = {
   mealTab: 'daily', // 'daily' | 'matrix'
   activeView: 'dashboard',
   forceOnboarding: false,
+  activeMessesDirectory: [],
+  onboardingTab: 'browse',
+  dirSearch: '',
+  dirOnlyAvailable: false,
 };
 
 // ============================================================================
@@ -109,7 +116,8 @@ modalEl?.addEventListener('click', (e) => {
   if (e.target === modalEl) closeModal();
 });
 
-function openModal(title, bodyHtml, footerHtml = '') {
+function openModal(title, bodyHtml, footerHtml = '', wide = false) {
+  modalEl.classList.toggle('modal-wide', Boolean(wide));
   modalTitleEl.textContent = title;
   modalBodyEl.innerHTML = bodyHtml;
   if (footerHtml) {
@@ -223,6 +231,10 @@ async function _doBootstrap() {
 
     if (state.isSuperAdmin && (state.activeView === 'admin' || !state.activeMessId)) {
       state.adminMesses = await adminFetchAllMesses();
+    }
+
+    if (!state.activeMessId || state.forceOnboarding) {
+      state.activeMessesDirectory = await fetchActiveMessesDirectory(state.user.id);
     }
 
     render();
@@ -566,13 +578,161 @@ function openActionModal(type, extraId = null) {
       </form>
       `
     );
+  } else if (type === 'join-direct' && extraId) {
+    const dirMess = state.activeMessesDirectory.find((x) => x.id === extraId);
+    if (!dirMess) return;
+    openModal(
+      `🤝 ${dirMess.name}-এ যোগদানের অনুরোধ`,
+      `
+      <div class="alert alert-info" style="margin-bottom:14px;">
+        <span>🏠</span>
+        <div style="font-size:0.86rem;">
+          <strong>${escapeHtml(dirMess.name)}</strong><br />
+          📍 ${escapeHtml(dirMess.address || '—')} • খালি সিট: <strong>${dirMess.available_seats} টি</strong> (মোট ${dirMess.total_seats})
+        </div>
+      </div>
+      <form id="modal-form-join-direct" data-mess-id="${escapeHtml(dirMess.id)}" class="form-grid">
+        <div class="form-group">
+          <label class="form-label">পছন্দের রুম / সিট (ঐচ্ছিক)</label>
+          <input class="form-input" name="roomNo" placeholder="যেমন: রুম ১০২" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">আপনার মোবাইল নম্বর *</label>
+          <input class="form-input" name="phone" required value="${escapeHtml(state.profile?.phone || '')}" placeholder="017XXXXXXXX" />
+        </div>
+        <div class="form-group full" style="display:flex;flex-direction:row;justify-content:flex-end;gap:10px;">
+          <button type="button" class="btn btn-secondary" data-close-modal>বাতিল</button>
+          <button type="submit" class="btn btn-primary">📩 অনুরোধ পাঠান</button>
+        </div>
+      </form>
+      `
+    );
+  } else if (type === 'add-member') {
+    const avail = Math.max((ws.mess.total_seats || 0) - activeMembers.length, 0);
+    openModal(
+      `👤 নতুন সদস্য ম্যানুয়ালি যোগ করুন (খালি সিট: ${avail} টি)`,
+      `
+      <form id="modal-form-add-member" class="form-grid">
+        <div class="form-group full">
+          <label class="form-label">সদস্যের পূর্ণ নাম *</label>
+          <input class="form-input" name="fullName" required placeholder="যেমন: আব্দুল করিম" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">মোবাইল নম্বর</label>
+          <input class="form-input" name="phone" placeholder="017XXXXXXXX" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">রুম / সিট নং</label>
+          <input class="form-input" name="roomNo" placeholder="যেমন: রুম ১০২ (সিট বি)" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">মাসিক সিট ভাড়া (টাকা)</label>
+          <input class="form-input" type="number" min="0" step="1" name="seatRent" value="0" placeholder="যেমন: 3500" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">রক্তের গ্রুপ (ঐচ্ছিক)</label>
+          <select class="form-select" name="bloodGroup">
+            ${['', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']
+              .map((bg) => `<option value="${bg}">${bg || 'নির্বাচন করুন'}</option>`)
+              .join('')}
+          </select>
+        </div>
+        <div class="form-group full">
+          <label class="form-label">Gmail অ্যাড্রেস (ঐচ্ছিক — থাকলে অটো লিংক হবে)</label>
+          <input class="form-input" type="email" name="email" placeholder="example@gmail.com" />
+          <small class="text-muted" style="font-size:0.76rem;">ইমেইল দিলে ওই ব্যক্তি Google লগইন করলেই সরাসরি এই মেস ও তার হিসাবের সাথে যুক্ত হয়ে যাবে।</small>
+        </div>
+        <div class="form-group">
+          <label class="form-label">নিজ জেলা (ঐচ্ছিক)</label>
+          <input class="form-input" name="homeDistrict" placeholder="যেমন: কুমিল্লা" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">জরুরি যোগাযোগ (ঐচ্ছিক)</label>
+          <input class="form-input" name="emergencyContact" placeholder="01XXXXXXXXX" />
+        </div>
+        <div class="form-group full" style="display:flex;flex-direction:row;justify-content:flex-end;gap:10px;">
+          <button type="button" class="btn btn-secondary" data-close-modal>বাতিল</button>
+          <button type="submit" class="btn btn-primary">✓ সদস্য যুক্ত করুন</button>
+        </div>
+      </form>
+      `
+    );
+  } else if (type === 'bulk-add-members') {
+    const avail = Math.max((ws.mess.total_seats || 0) - activeMembers.length, 0);
+    const initialCount = Math.min(Math.max(avail, 1), 5);
+    const buildRowHtml = (idx) => `
+      <div class="bulk-row" data-bulk-row>
+        <input class="form-input" data-bf="fullName" placeholder="সদস্য ${idx + 1} এর নাম *" />
+        <input class="form-input" data-bf="phone" placeholder="মোবাইল" />
+        <input class="form-input" data-bf="roomNo" placeholder="রুম/সিট" />
+        <input class="form-input" data-bf="seatRent" type="number" min="0" placeholder="সিট ভাড়া" />
+        <button type="button" class="btn btn-ghost btn-sm text-danger" data-remove-bulk-row title="সারি মুছুন">✕</button>
+      </div>
+    `;
+    openModal(
+      `👥 একসাথে একাধিক সদস্য যোগ করুন (খালি সিট: ${avail} টি)`,
+      `
+      <p class="text-muted" style="margin:0 0 12px;font-size:0.86rem;">
+        আপনার মেসের সব সদস্যের নাম, মোবাইল, রুম ও সিট ভাড়া লিখে এক ক্লিকে যুক্ত করুন। সর্বোচ্চ <strong>${avail} জন</strong> যোগ করা যাবে।
+      </p>
+      <form id="modal-form-bulk-members" data-max-seats="${avail}" class="stack" style="gap:10px;">
+        <div id="bulk-rows-container" class="stack" style="gap:8px;">
+          ${Array.from({ length: initialCount }, (_, i) => buildRowHtml(i)).join('')}
+        </div>
+        <div>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-add-bulk-row">+ আরেকটি সারি যোগ করুন</button>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:6px;">
+          <button type="button" class="btn btn-secondary" data-close-modal>বাতিল</button>
+          <button type="submit" class="btn btn-primary">✓ সবাইকে যুক্ত করুন</button>
+        </div>
+      </form>
+      `,
+      '',
+      true
+    );
   } else if (type === 'edit-member' && extraId) {
     const m = ws.members.find((x) => x.id === extraId);
     if (!m) return;
+    const isManual = Boolean(m.profile?.is_manual);
     openModal(
       `✏️ সদস্য তথ্য এডিট — ${m.profile?.full_name || ''}`,
       `
-      <form id="modal-form-edit-member" data-member-id="${escapeHtml(m.id)}" class="form-grid">
+      <form id="modal-form-edit-member" data-member-id="${escapeHtml(m.id)}" data-is-manual="${isManual}" class="form-grid">
+        ${
+          isManual
+            ? `
+          <div class="form-group full">
+            <label class="form-label">পূর্ণ নাম *</label>
+            <input class="form-input" name="full_name" required value="${escapeHtml(m.profile?.full_name || '')}" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">মোবাইল নম্বর</label>
+            <input class="form-input" name="phone" value="${escapeHtml(m.profile?.phone || '')}" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Gmail (অটো লিংকের জন্য)</label>
+            <input class="form-input" type="email" name="email" value="${escapeHtml(m.profile?.email || '')}" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">রক্তের গ্রুপ</label>
+            <select class="form-select" name="blood_group">
+              ${['', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']
+                .map((bg) => `<option value="${bg}" ${m.profile?.blood_group === bg ? 'selected' : ''}>${bg || 'নির্বাচন করুন'}</option>`)
+                .join('')}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">জেলা</label>
+            <input class="form-input" name="home_district" value="${escapeHtml(m.profile?.home_district || '')}" />
+          </div>
+          <div class="form-group full">
+            <label class="form-label">জরুরি যোগাযোগ</label>
+            <input class="form-input" name="emergency_contact" value="${escapeHtml(m.profile?.emergency_contact || '')}" />
+          </div>
+        `
+            : ''
+        }
         <div class="form-group">
           <label class="form-label">রুম / সিট নং</label>
           <input class="form-input" name="room_no" value="${escapeHtml(m.room_no || '')}" placeholder="যেমন: রুম ১০১ (সিট এ)" />
@@ -763,17 +923,142 @@ function bindModalFormHandlers() {
     }
   });
 
+  // Join Direct from Active Mess Directory
+  document.getElementById('modal-form-join-direct')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const messId = e.target.dataset.messId;
+    const fd = new FormData(e.target);
+    try {
+      const res = await requestJoinMessById({
+        messId,
+        roomNo: String(fd.get('roomNo') || '').trim(),
+        phone: String(fd.get('phone') || '').trim(),
+      });
+      closeModal();
+      showToast(`${res.mess_name}-এ যোগদানের অনুরোধ পাঠানো হয়েছে!`, 'success');
+      await bootstrapApp();
+    } catch (err) {
+      showToast(err.message || 'অনুরোধ পাঠানো যায়নি।', 'error');
+    }
+  });
+
+  // Manager Add Single Member
+  document.getElementById('modal-form-add-member')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      await managerAddMember({
+        messId: state.activeMessId,
+        fullName: String(fd.get('fullName')),
+        phone: String(fd.get('phone') || ''),
+        roomNo: String(fd.get('roomNo') || ''),
+        seatRent: Number(fd.get('seatRent')) || 0,
+        email: String(fd.get('email') || ''),
+        bloodGroup: String(fd.get('bloodGroup') || ''),
+        homeDistrict: String(fd.get('homeDistrict') || ''),
+        emergencyContact: String(fd.get('emergencyContact') || ''),
+      });
+      closeModal();
+      await loadWorkspace();
+      render();
+      showToast('নতুন সদস্য সফলভাবে মেসে যুক্ত হয়েছে!', 'success');
+    } catch (err) {
+      showToast(err.message || 'সদস্য যোগ করা যায়নি।', 'error');
+    }
+  });
+
+  // Manager Bulk Add Members
+  const bulkForm = document.getElementById('modal-form-bulk-members');
+  if (bulkForm) {
+    const maxSeats = Number(bulkForm.dataset.maxSeats) || 1;
+    const container = document.getElementById('bulk-rows-container');
+    container?.addEventListener('click', (ev) => {
+      const rmBtn = ev.target.closest('[data-remove-bulk-row]');
+      if (rmBtn && container.querySelectorAll('[data-bulk-row]').length > 1) {
+        rmBtn.closest('[data-bulk-row]').remove();
+      }
+    });
+    document.getElementById('btn-add-bulk-row')?.addEventListener('click', () => {
+      const count = container.querySelectorAll('[data-bulk-row]').length;
+      if (count >= maxSeats) {
+        showToast(`মেসে মাত্র ${maxSeats} টি সিট খালি আছে।`, 'warning');
+        return;
+      }
+      const div = document.createElement('div');
+      div.className = 'bulk-row';
+      div.setAttribute('data-bulk-row', '');
+      div.innerHTML = `
+        <input class="form-input" data-bf="fullName" placeholder="সদস্য ${count + 1} এর নাম *" />
+        <input class="form-input" data-bf="phone" placeholder="মোবাইল" />
+        <input class="form-input" data-bf="roomNo" placeholder="রুম/সিট" />
+        <input class="form-input" data-bf="seatRent" type="number" min="0" placeholder="সিট ভাড়া" />
+        <button type="button" class="btn btn-ghost btn-sm text-danger" data-remove-bulk-row title="সারি মুছুন">✕</button>
+      `;
+      container.appendChild(div);
+    });
+    bulkForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const rows = [];
+      container.querySelectorAll('[data-bulk-row]').forEach((rowEl) => {
+        const name = rowEl.querySelector('[data-bf="fullName"]')?.value.trim();
+        if (name) {
+          rows.push({
+            fullName: name,
+            phone: rowEl.querySelector('[data-bf="phone"]')?.value.trim() || '',
+            roomNo: rowEl.querySelector('[data-bf="roomNo"]')?.value.trim() || '',
+            seatRent: Number(rowEl.querySelector('[data-bf="seatRent"]')?.value) || 0,
+          });
+        }
+      });
+      if (!rows.length) {
+        showToast('অন্তত একজন সদস্যের নাম লিখুন।', 'warning');
+        return;
+      }
+      if (rows.length > maxSeats) {
+        showToast(`মেসে মাত্র ${maxSeats} টি সিট খালি আছে, আপনি ${rows.length} জন লিখেছেন।`, 'error');
+        return;
+      }
+      const submitBtn = bulkForm.querySelector('button[type="submit"]');
+      if (submitBtn) submitBtn.disabled = true;
+      let added = 0;
+      try {
+        for (const r of rows) {
+          await managerAddMember({ messId: state.activeMessId, ...r });
+          added += 1;
+        }
+        closeModal();
+        await loadWorkspace();
+        render();
+        showToast(`সফলভাবে ${added} জন সদস্য যুক্ত করা হয়েছে!`, 'success');
+      } catch (err) {
+        if (added > 0) await loadWorkspace();
+        render();
+        showToast(`${added > 0 ? `${added} জন যুক্ত হয়েছে। ` : ''}${err.message || 'সমস্যা হয়েছে।'}`, 'error');
+      }
+    });
+  }
+
   // Edit member submit
   document.getElementById('modal-form-edit-member')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const memberId = e.target.dataset.memberId;
+    const isManual = e.target.dataset.isManual === 'true';
     const fd = new FormData(e.target);
+    const payload = {
+      room_no: String(fd.get('room_no') || '').trim(),
+      seat_rent: Number(fd.get('seat_rent')) || 0,
+      status: fd.get('status'),
+    };
+    if (isManual) {
+      payload.full_name = String(fd.get('full_name') || '').trim();
+      payload.phone = String(fd.get('phone') || '').trim();
+      payload.email = String(fd.get('email') || '').trim();
+      payload.blood_group = String(fd.get('blood_group') || '');
+      payload.home_district = String(fd.get('home_district') || '').trim();
+      payload.emergency_contact = String(fd.get('emergency_contact') || '').trim();
+    }
     try {
-      await updateMessMember(memberId, {
-        room_no: String(fd.get('room_no') || '').trim(),
-        seat_rent: Number(fd.get('seat_rent')) || 0,
-        status: fd.get('status'),
-      });
+      await updateMessMember(memberId, payload);
       closeModal();
       await loadWorkspace();
       render();
@@ -871,10 +1156,53 @@ function bindGlobalEvents() {
   });
 
   // Open onboarding / profile / admin
-  document.getElementById('btn-open-onboarding')?.addEventListener('click', () => {
+  document.getElementById('btn-open-onboarding')?.addEventListener('click', async () => {
     state.forceOnboarding = true;
+    state.onboardingTab = 'browse';
     closeDrawer();
+    try {
+      state.activeMessesDirectory = await fetchActiveMessesDirectory(state.user.id);
+    } catch (err) {
+      console.error(err);
+    }
     render();
+  });
+  document.getElementById('btn-back-to-mess')?.addEventListener('click', () => {
+    state.forceOnboarding = false;
+    render();
+  });
+  document.querySelectorAll('[data-onboarding-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.onboardingTab = btn.dataset.onboardingTab;
+      render();
+    });
+  });
+  document.getElementById('btn-refresh-directory')?.addEventListener('click', async () => {
+    try {
+      state.activeMessesDirectory = await fetchActiveMessesDirectory(state.user.id);
+      render();
+      showToast('অ্যাক্টিভ মেস তালিকা রিফ্রেশ হয়েছে।', 'info');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+  const dirSearchEl = document.getElementById('dir-search-input');
+  dirSearchEl?.addEventListener('input', (e) => {
+    const pos = e.target.selectionStart;
+    state.dirSearch = e.target.value;
+    render();
+    const nextEl = document.getElementById('dir-search-input');
+    if (nextEl) {
+      nextEl.focus();
+      nextEl.setSelectionRange(pos, pos);
+    }
+  });
+  document.getElementById('dir-only-available')?.addEventListener('change', (e) => {
+    state.dirOnlyAvailable = e.target.checked;
+    render();
+  });
+  document.querySelectorAll('[data-join-direct]').forEach((btn) => {
+    btn.addEventListener('click', () => openActionModal('join-direct', btn.dataset.joinDirect));
   });
   document.getElementById('btn-edit-profile')?.addEventListener('click', () => {
     closeDrawer();
