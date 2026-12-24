@@ -1,0 +1,1259 @@
+import { isSupabaseConfigured } from './config.js';
+import { getSupabase, signInWithGoogle, signOutSupabase } from './supabaseClient.js';
+import {
+  addBazarExpense,
+  addDeposit,
+  addFixedExpense,
+  addFixedExpensesBatch,
+  adminFetchAllMesses,
+  adminReviewMess,
+  assignMonthlyManager,
+  createNotification,
+  deleteBazarExpense,
+  deleteDeposit,
+  deleteFixedExpense,
+  deleteNotification,
+  disableDemoMode,
+  enableDemoMode,
+  fetchMessWorkspaceData,
+  fetchMyMesses,
+  fetchSessionContext,
+  getDemoRole,
+  isDemoMode,
+  markNotificationsRead,
+  registerMess,
+  requestJoinMess,
+  resetDemoDb,
+  reviewMemberJoinRequest,
+  saveDailyMealsBatch,
+  switchDemoRole,
+  updateMessInfo,
+  updateMessMember,
+  updateMyProfile,
+} from './api.js';
+import { computeMonthlyAccounting } from './calculations.js';
+import {
+  renderAdminView,
+  renderAppShell,
+  renderAuthScreen,
+  renderBazarView,
+  renderBillsView,
+  renderDashboardView,
+  renderDepositsView,
+  renderManagersView,
+  renderMealsView,
+  renderMembersView,
+  renderNoticesView,
+  renderOnboardingScreen,
+  renderSummaryView,
+} from './components.js';
+import {
+  addMonths,
+  copyToClipboard,
+  escapeHtml,
+  exportToCsv,
+  formatMeal,
+  formatMoney,
+  formatMonthBn,
+  getCurrentDhakaMonth,
+  getTodayDhakaDate,
+  showToast,
+} from './utils.js';
+
+// ============================================================================
+// APPLICATION STATE
+// ============================================================================
+const state = {
+  user: null,
+  profile: null,
+  isSuperAdmin: false,
+  myMesses: [],
+  activeMessId: null,
+  workspace: null,
+  accounting: null,
+  adminMesses: [],
+  selectedMonth: getCurrentDhakaMonth(),
+  selectedMealDate: getTodayDhakaDate(),
+  mealTab: 'daily', // 'daily' | 'matrix'
+  activeView: 'dashboard',
+  forceOnboarding: false,
+};
+
+// ============================================================================
+// THEME MANAGEMENT
+// ============================================================================
+function initTheme() {
+  const saved = localStorage.getItem('mess_theme');
+  const preferred =
+    saved || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  document.documentElement.setAttribute('data-theme', preferred);
+}
+
+function toggleTheme() {
+  const cur = document.documentElement.getAttribute('data-theme');
+  const next = cur === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', next);
+  localStorage.setItem('mess_theme', next);
+}
+
+// ============================================================================
+// NATIVE MODAL CONTROLLER
+// ============================================================================
+const modalEl = document.getElementById('app-modal');
+const modalTitleEl = document.getElementById('modal-title');
+const modalBodyEl = document.getElementById('modal-body');
+const modalFooterEl = document.getElementById('modal-footer');
+
+document.getElementById('modal-close-btn')?.addEventListener('click', () => closeModal());
+modalEl?.addEventListener('click', (e) => {
+  if (e.target === modalEl) closeModal();
+});
+
+function openModal(title, bodyHtml, footerHtml = '') {
+  modalTitleEl.textContent = title;
+  modalBodyEl.innerHTML = bodyHtml;
+  if (footerHtml) {
+    modalFooterEl.innerHTML = footerHtml;
+    modalFooterEl.classList.remove('hidden');
+  } else {
+    modalFooterEl.innerHTML = '';
+    modalFooterEl.classList.add('hidden');
+  }
+  if (!modalEl.open) modalEl.showModal();
+}
+
+function closeModal() {
+  if (modalEl?.open) modalEl.close();
+}
+
+// ============================================================================
+// DEMO BANNER SYNC
+// ============================================================================
+function syncDemoBanner() {
+  const banner = document.getElementById('demo-banner');
+  if (!banner) return;
+  if (isDemoMode()) {
+    banner.classList.remove('hidden');
+    document.body.classList.add('has-demo-banner');
+    const role = getDemoRole();
+    banner.querySelectorAll('[data-demo-role]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.demoRole === role);
+    });
+  } else {
+    banner.classList.add('hidden');
+    document.body.classList.remove('has-demo-banner');
+  }
+}
+
+document.getElementById('demo-banner')?.addEventListener('click', async (e) => {
+  const roleBtn = e.target.closest('[data-demo-role]');
+  if (roleBtn) {
+    switchDemoRole(roleBtn.dataset.demoRole);
+    state.forceOnboarding = false;
+    if (roleBtn.dataset.demoRole === 'admin') state.activeView = 'admin';
+    else if (state.activeView === 'admin') state.activeView = 'dashboard';
+    await bootstrapApp();
+    showToast(`ডেমো রোল পরিবর্তিত: ${roleBtn.textContent}`, 'info');
+    return;
+  }
+  if (e.target.id === 'demo-reset-btn') {
+    resetDemoDb();
+    await bootstrapApp();
+    showToast('ডেমো ডেটা রিসেট করা হয়েছে।', 'success');
+    return;
+  }
+  if (e.target.id === 'demo-exit-btn') {
+    disableDemoMode();
+    state.user = null;
+    state.profile = null;
+    state.workspace = null;
+    syncDemoBanner();
+    render();
+  }
+});
+
+// ============================================================================
+// BOOTSTRAP & DATA LOADING
+// ============================================================================
+let bootstrapPromise = null;
+
+async function bootstrapApp() {
+  if (bootstrapPromise) return bootstrapPromise;
+  bootstrapPromise = _doBootstrap().finally(() => {
+    bootstrapPromise = null;
+  });
+  return bootstrapPromise;
+}
+
+async function _doBootstrap() {
+  syncDemoBanner();
+  try {
+    const ctx = await fetchSessionContext();
+    if (!ctx) {
+      state.user = null;
+      state.profile = null;
+      state.workspace = null;
+      render();
+      return;
+    }
+
+    state.user = ctx.user;
+    state.profile = ctx.profile;
+    state.isSuperAdmin = ctx.isSuperAdmin;
+
+    state.myMesses = await fetchMyMesses(state.user.id);
+
+    const activeEligible = state.myMesses.filter(
+      (x) => x.mess.status === 'active' && x.membership.status === 'active'
+    );
+
+    if (activeEligible.length > 0) {
+      const stillValid = activeEligible.some((x) => x.mess.id === state.activeMessId);
+      if (!stillValid) {
+        const savedMess = localStorage.getItem('mess_last_active_id');
+        const matched = activeEligible.find((x) => x.mess.id === savedMess);
+        state.activeMessId = matched ? matched.mess.id : activeEligible[0].mess.id;
+      }
+      await loadWorkspace();
+    } else {
+      state.activeMessId = null;
+      state.workspace = null;
+      state.accounting = null;
+    }
+
+    if (state.isSuperAdmin && (state.activeView === 'admin' || !state.activeMessId)) {
+      state.adminMesses = await adminFetchAllMesses();
+    }
+
+    render();
+  } catch (err) {
+    console.error(err);
+    showToast(err.message || 'ডেটা লোড করতে সমস্যা হয়েছে।', 'error');
+    render();
+  }
+}
+
+async function loadWorkspace() {
+  if (!state.activeMessId || !state.user) return;
+  localStorage.setItem('mess_last_active_id', state.activeMessId);
+
+  const ws = await fetchMessWorkspaceData(
+    state.activeMessId,
+    state.selectedMonth,
+    state.user.id
+  );
+  state.workspace = ws;
+  state.accounting = computeMonthlyAccounting({
+    members: ws.members,
+    meals: ws.meals,
+    bazar: ws.bazar,
+    deposits: ws.deposits,
+    fixedExpenses: ws.fixedExpenses,
+  });
+
+  // Ensure selectedMealDate falls inside selectedMonth
+  if (!state.selectedMealDate.startsWith(state.selectedMonth)) {
+    const today = getTodayDhakaDate();
+    state.selectedMealDate = today.startsWith(state.selectedMonth)
+      ? today
+      : `${state.selectedMonth}-01`;
+  }
+}
+
+// ============================================================================
+// MAIN RENDERER
+// ============================================================================
+function render() {
+  const root = document.getElementById('app');
+  if (!root) return;
+
+  if (!state.user) {
+    root.innerHTML = renderAuthScreen();
+    bindGlobalEvents();
+    return;
+  }
+
+  // If user wants Onboarding OR has no active mess and isn't opening Super Admin
+  if (state.forceOnboarding || (!state.workspace && state.activeView !== 'admin')) {
+    root.innerHTML = renderOnboardingScreen(state);
+    bindGlobalEvents();
+    return;
+  }
+
+  let viewHtml = '';
+  if (state.activeView === 'admin' && state.isSuperAdmin) {
+    viewHtml = renderAdminView(state);
+  } else if (state.workspace) {
+    switch (state.activeView) {
+      case 'meals':
+        viewHtml = renderMealsView(state);
+        break;
+      case 'bazar':
+        viewHtml = renderBazarView(state);
+        break;
+      case 'deposits':
+        viewHtml = renderDepositsView(state);
+        break;
+      case 'bills':
+        viewHtml = renderBillsView(state);
+        break;
+      case 'summary':
+        viewHtml = renderSummaryView(state);
+        break;
+      case 'members':
+        viewHtml = renderMembersView(state);
+        break;
+      case 'managers':
+        viewHtml = renderManagersView(state);
+        break;
+      case 'notices':
+        viewHtml = renderNoticesView(state);
+        break;
+      case 'dashboard':
+      default:
+        viewHtml = renderDashboardView(state);
+        break;
+    }
+  } else {
+    root.innerHTML = renderOnboardingScreen(state);
+    bindGlobalEvents();
+    return;
+  }
+
+  root.innerHTML = renderAppShell(state, viewHtml);
+  bindGlobalEvents();
+}
+
+// ============================================================================
+// MODAL FORMS (BAZAR, DEPOSIT, FIXED BILL, NOTICE, PROFILE, EDIT MEMBER/MESS)
+// ============================================================================
+function openActionModal(type, extraId = null) {
+  const ws = state.workspace;
+  const activeMembers = ws ? ws.members.filter((m) => m.status === 'active') : [];
+  const today = getTodayDhakaDate();
+  const defaultDate = today.startsWith(state.selectedMonth) ? today : `${state.selectedMonth}-01`;
+
+  if (type === 'bazar') {
+    openModal(
+      '🛒 নতুন বাজার খরচ যোগ করুন',
+      `
+      <form id="modal-form-bazar" class="form-grid">
+        <div class="form-group">
+          <label class="form-label">তারিখ *</label>
+          <input class="form-input" type="date" name="expense_date" required value="${defaultDate}" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">ক্যাটাগরি *</label>
+          <select class="form-select" name="category">
+            <option value="দৈনিক বাজার">দৈনিক বাজার</option>
+            <option value="চাল ও তেল">চাল ও তেল</option>
+            <option value="মসলা ও মুদি">মসলা ও মুদি</option>
+            <option value="স্পেশাল ফিস্ট">স্পেশাল ফিস্ট</option>
+            <option value="অন্যান্য খাবার">অন্যান্য খাবার</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">বাজারকারী সদস্য *</label>
+          <select class="form-select" name="shopper_id" required>
+            ${activeMembers
+              .map(
+                (m) =>
+                  `<option value="${escapeHtml(m.user_id)}" ${m.user_id === state.profile.id ? 'selected' : ''}>${escapeHtml(m.profile?.full_name || 'সদস্য')}</option>`
+              )
+              .join('')}
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">মোট খরচ (টাকা) *</label>
+          <input class="form-input" type="number" step="0.01" min="1" name="amount" required placeholder="যেমন: 1450" />
+        </div>
+        <div class="form-group full">
+          <label class="form-label">কী কী কেনা হয়েছে? *</label>
+          <textarea class="form-textarea" name="items_description" required placeholder="যেমন: মাছ ২ কেজি, আলু, পেঁয়াজ, ডিম ২ হালি, সবজি..."></textarea>
+        </div>
+        <div class="form-group full" style="display:flex;flex-direction:row;justify-content:flex-end;gap:10px;">
+          <button type="button" class="btn btn-secondary" data-close-modal>বাতিল</button>
+          <button type="submit" class="btn btn-primary">💾 বাজার সেভ করুন</button>
+        </div>
+      </form>
+      `
+    );
+  } else if (type === 'deposit') {
+    openModal(
+      '💵 সদস্যের টাকা জমা যোগ করুন',
+      `
+      <form id="modal-form-deposit" class="form-grid">
+        <div class="form-group">
+          <label class="form-label">সদস্য *</label>
+          <select class="form-select" name="user_id" required>
+            ${activeMembers
+              .map(
+                (m) => `<option value="${escapeHtml(m.user_id)}">${escapeHtml(m.profile?.full_name || 'সদস্য')}</option>`
+              )
+              .join('')}
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">জমার খাত *</label>
+          <select class="form-select" name="deposit_type">
+            <option value="meal">মিল জমা (খাবার খরচ)</option>
+            <option value="fixed">ভাড়া ও ইউটিলিটি বিল জমা</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">তারিখ *</label>
+          <input class="form-input" type="date" name="deposit_date" required value="${defaultDate}" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">মাধ্যম</label>
+          <select class="form-select" name="payment_method">
+            <option value="নগদ">নগদ</option>
+            <option value="বিকাশ">বিকাশ</option>
+            <option value="নগদ (MFS)">নগদ (MFS)</option>
+            <option value="রকেট">রকেট</option>
+            <option value="ব্যাংক">ব্যাংক</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">টাকার পরিমাণ *</label>
+          <input class="form-input" type="number" step="0.01" min="1" name="amount" required placeholder="যেমন: 3000" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">নোট (ঐচ্ছিক)</label>
+          <input class="form-input" name="note" placeholder="যেমন: ১ম কিস্তি" />
+        </div>
+        <div class="form-group full" style="display:flex;flex-direction:row;justify-content:flex-end;gap:10px;">
+          <button type="button" class="btn btn-secondary" data-close-modal>বাতিল</button>
+          <button type="submit" class="btn btn-primary">💾 জমা সেভ করুন</button>
+        </div>
+      </form>
+      `
+    );
+  } else if (type === 'fixed') {
+    openModal(
+      '🏠 ভাড়া / ইউটিলিটি বিল যোগ করুন',
+      `
+      <form id="modal-form-fixed" class="form-grid">
+        <div class="form-group">
+          <label class="form-label">বিলের ক্যাটাগরি *</label>
+          <select class="form-select" name="category">
+            <option value="বাসা ভাড়া">বাসা ভাড়া</option>
+            <option value="বিদ্যুৎ বিল">বিদ্যুৎ বিল</option>
+            <option value="গ্যাস বিল">গ্যাস বিল</option>
+            <option value="পানির বিল">পানির বিল</option>
+            <option value="ওয়াইফাই বিল">ওয়াইফাই বিল</option>
+            <option value="বুয়া / খালা বিল">বুয়া / খালা বিল</option>
+            <option value="ময়লা ও সার্ভিস">ময়লা ও সার্ভিস</option>
+            <option value="অন্যান্য বিল">অন্যান্য বিল</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">তারিখ *</label>
+          <input class="form-input" type="date" name="expense_date" required value="${defaultDate}" />
+        </div>
+        <div class="form-group full">
+          <label class="form-label">বিবরণ / শিরোনাম *</label>
+          <input class="form-input" name="title" required placeholder="যেমন: বিদ্যুৎ মিটার রিচার্জ বা খালার বেতন" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">মোট টাকা *</label>
+          <input class="form-input" type="number" step="0.01" min="1" name="amount" required placeholder="যেমন: 2500" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">ভাগের ধরন *</label>
+          <select class="form-select" name="split_type" id="fixed-split-type">
+            <option value="equal">সবার মাঝে সমান ভাগ</option>
+            <option value="individual">নির্দিষ্ট একজনের বিল (যেমন সিট ভাড়া)</option>
+          </select>
+        </div>
+        <div class="form-group full hidden" id="fixed-target-wrap">
+          <label class="form-label">কোন সদস্যের বিল?</label>
+          <select class="form-select" name="target_user_id">
+            ${activeMembers
+              .map(
+                (m) => `<option value="${escapeHtml(m.user_id)}">${escapeHtml(m.profile?.full_name || 'সদস্য')} (${escapeHtml(m.room_no || '')})</option>`
+              )
+              .join('')}
+          </select>
+        </div>
+        <div class="form-group full">
+          <label class="form-label">নোট (ঐচ্ছিক)</label>
+          <input class="form-input" name="note" placeholder="অতিরিক্ত তথ্য..." />
+        </div>
+        <div class="form-group full" style="display:flex;flex-direction:row;justify-content:flex-end;gap:10px;">
+          <button type="button" class="btn btn-secondary" data-close-modal>বাতিল</button>
+          <button type="submit" class="btn btn-primary">💾 বিল সেভ করুন</button>
+        </div>
+      </form>
+      `
+    );
+    document.getElementById('fixed-split-type')?.addEventListener('change', (ev) => {
+      document
+        .getElementById('fixed-target-wrap')
+        ?.classList.toggle('hidden', ev.target.value !== 'individual');
+    });
+  } else if (type === 'notice') {
+    openModal(
+      '🔔 নতুন নোটিফিকেশন / নোটিশ পোস্ট করুন',
+      `
+      <form id="modal-form-notice" class="form-grid">
+        <div class="form-group full">
+          <label class="form-label">শিরোনাম *</label>
+          <input class="form-input" name="title" required placeholder="যেমন: জরুরি: ৫ তারিখের মধ্যে টাকা জমা দিন" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">গুরুত্ব *</label>
+          <select class="form-select" name="priority">
+            <option value="important">📌 গুরুত্বপূর্ণ</option>
+            <option value="urgent">🚨 জরুরি (সবার ড্যাশবোর্ডে হাইলাইট হবে)</option>
+            <option value="normal">ℹ️ সাধারণ</option>
+          </select>
+        </div>
+        <div class="form-group" style="justify-content:flex-end;">
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;padding:8px 0;">
+            <input type="checkbox" name="is_pinned" checked />
+            <span>ড্যাশবোর্ডের উপরে পিন করে রাখুন</span>
+          </label>
+        </div>
+        <div class="form-group full">
+          <label class="form-label">বিস্তারিত বার্তা *</label>
+          <textarea class="form-textarea" name="message" required placeholder="মেসের সকল সদস্যের জন্য বিস্তারিত লিখুন..."></textarea>
+        </div>
+        <div class="form-group full" style="display:flex;flex-direction:row;justify-content:flex-end;gap:10px;">
+          <button type="button" class="btn btn-secondary" data-close-modal>বাতিল</button>
+          <button type="submit" class="btn btn-primary">📢 নোটিশ প্রকাশ করুন</button>
+        </div>
+      </form>
+      `
+    );
+  } else if (type === 'profile') {
+    const p = state.profile;
+    openModal(
+      '⚙️ আমার প্রোফাইল আপডেট করুন',
+      `
+      <form id="modal-form-profile" class="form-grid">
+        <div class="form-group full">
+          <label class="form-label">পূর্ণ নাম *</label>
+          <input class="form-input" name="full_name" required value="${escapeHtml(p?.full_name || '')}" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">মোবাইল নম্বর</label>
+          <input class="form-input" name="phone" value="${escapeHtml(p?.phone || '')}" placeholder="017XXXXXXXX" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">রক্তের গ্রুপ</label>
+          <select class="form-select" name="blood_group">
+            ${['', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']
+              .map(
+                (bg) =>
+                  `<option value="${bg}" ${p?.blood_group === bg ? 'selected' : ''}>${bg || 'নির্বাচন করুন'}</option>`
+              )
+              .join('')}
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">নিজ জেলা</label>
+          <input class="form-input" name="home_district" value="${escapeHtml(p?.home_district || '')}" placeholder="যেমন: বগুড়া" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">জরুরি যোগাযোগ (পরিবার)</label>
+          <input class="form-input" name="emergency_contact" value="${escapeHtml(p?.emergency_contact || '')}" placeholder="01XXXXXXXXX" />
+        </div>
+        <div class="form-group full" style="display:flex;flex-direction:row;justify-content:flex-end;gap:10px;">
+          <button type="button" class="btn btn-secondary" data-close-modal>বাতিল</button>
+          <button type="submit" class="btn btn-primary">💾 সেভ করুন</button>
+        </div>
+      </form>
+      `
+    );
+  } else if (type === 'edit-member' && extraId) {
+    const m = ws.members.find((x) => x.id === extraId);
+    if (!m) return;
+    openModal(
+      `✏️ সদস্য তথ্য এডিট — ${m.profile?.full_name || ''}`,
+      `
+      <form id="modal-form-edit-member" data-member-id="${escapeHtml(m.id)}" class="form-grid">
+        <div class="form-group">
+          <label class="form-label">রুম / সিট নং</label>
+          <input class="form-input" name="room_no" value="${escapeHtml(m.room_no || '')}" placeholder="যেমন: রুম ১০১ (সিট এ)" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">মাসিক সিট ভাড়া (টাকা)</label>
+          <input class="form-input" type="number" min="0" step="1" name="seat_rent" value="${Number(m.seat_rent) || 0}" />
+        </div>
+        <div class="form-group full">
+          <label class="form-label">সদস্য স্ট্যাটাস</label>
+          <select class="form-select" name="status">
+            <option value="active" ${m.status === 'active' ? 'selected' : ''}>অ্যাক্টিভ সদস্য</option>
+            <option value="left" ${m.status === 'left' ? 'selected' : ''}>মেস ছেড়ে চলে গেছেন</option>
+          </select>
+        </div>
+        <div class="form-group full" style="display:flex;flex-direction:row;justify-content:flex-end;gap:10px;">
+          <button type="button" class="btn btn-secondary" data-close-modal>বাতিল</button>
+          <button type="submit" class="btn btn-primary">💾 আপডেট করুন</button>
+        </div>
+      </form>
+      `
+    );
+  } else if (type === 'edit-mess') {
+    const ms = ws.mess;
+    openModal(
+      '✏️ মেসের তথ্য আপডেট করুন',
+      `
+      <form id="modal-form-edit-mess" class="form-grid">
+        <div class="form-group full">
+          <label class="form-label">মেসের নাম *</label>
+          <input class="form-input" name="name" required value="${escapeHtml(ms.name)}" />
+        </div>
+        <div class="form-group full">
+          <label class="form-label">ঠিকানা</label>
+          <input class="form-input" name="address" value="${escapeHtml(ms.address || '')}" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">যোগাযোগের মোবাইল</label>
+          <input class="form-input" name="contact_phone" value="${escapeHtml(ms.contact_phone || '')}" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">মোট সিট সংখ্যা</label>
+          <input class="form-input" type="number" min="1" max="500" name="total_seats" value="${ms.total_seats}" />
+        </div>
+        <div class="form-group full">
+          <label class="form-label">বিবরণ</label>
+          <textarea class="form-textarea" name="description">${escapeHtml(ms.description || '')}</textarea>
+        </div>
+        <div class="form-group full" style="display:flex;flex-direction:row;justify-content:flex-end;gap:10px;">
+          <button type="button" class="btn btn-secondary" data-close-modal>বাতিল</button>
+          <button type="submit" class="btn btn-primary">💾 সেভ করুন</button>
+        </div>
+      </form>
+      `
+    );
+  }
+
+  bindModalFormHandlers();
+}
+
+function bindModalFormHandlers() {
+  modalBodyEl.querySelectorAll('[data-close-modal]').forEach((b) =>
+    b.addEventListener('click', () => closeModal())
+  );
+
+  // Bazar submit
+  document.getElementById('modal-form-bazar')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const shopperId = fd.get('shopper_id');
+    const shopper = state.workspace.members.find((m) => m.user_id === shopperId);
+    const expDate = String(fd.get('expense_date'));
+    try {
+      await addBazarExpense({
+        mess_id: state.activeMessId,
+        month_key: expDate.slice(0, 7),
+        expense_date: expDate,
+        shopper_id: shopperId,
+        shopper_name: shopper?.profile?.full_name || 'সদস্য',
+        category: fd.get('category'),
+        items_description: String(fd.get('items_description')).trim(),
+        amount: Number(fd.get('amount')),
+        created_by: state.user.id,
+      });
+      closeModal();
+      await loadWorkspace();
+      render();
+      showToast('বাজার খরচ যোগ করা হয়েছে।', 'success');
+    } catch (err) {
+      showToast(err.message || 'সেভ করতে সমস্যা হয়েছে।', 'error');
+    }
+  });
+
+  // Deposit submit
+  document.getElementById('modal-form-deposit')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const depDate = String(fd.get('deposit_date'));
+    try {
+      await addDeposit({
+        mess_id: state.activeMessId,
+        user_id: fd.get('user_id'),
+        month_key: depDate.slice(0, 7),
+        deposit_date: depDate,
+        deposit_type: fd.get('deposit_type'),
+        payment_method: fd.get('payment_method'),
+        amount: Number(fd.get('amount')),
+        note: String(fd.get('note') || '').trim(),
+        created_by: state.user.id,
+      });
+      closeModal();
+      await loadWorkspace();
+      render();
+      showToast('টাকা জমা সফলভাবে যোগ করা হয়েছে।', 'success');
+    } catch (err) {
+      showToast(err.message || 'সেভ করতে সমস্যা হয়েছে।', 'error');
+    }
+  });
+
+  // Fixed expense submit
+  document.getElementById('modal-form-fixed')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const expDate = String(fd.get('expense_date'));
+    const splitType = String(fd.get('split_type'));
+    try {
+      await addFixedExpense({
+        mess_id: state.activeMessId,
+        month_key: state.selectedMonth,
+        category: fd.get('category'),
+        title: String(fd.get('title')).trim(),
+        amount: Number(fd.get('amount')),
+        split_type: splitType,
+        target_user_id: splitType === 'individual' ? fd.get('target_user_id') : null,
+        expense_date: expDate,
+        note: String(fd.get('note') || '').trim(),
+        created_by: state.user.id,
+      });
+      closeModal();
+      await loadWorkspace();
+      render();
+      showToast('বিল সফলভাবে যোগ করা হয়েছে।', 'success');
+    } catch (err) {
+      showToast(err.message || 'সেভ করতে সমস্যা হয়েছে।', 'error');
+    }
+  });
+
+  // Notice submit
+  document.getElementById('modal-form-notice')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      await createNotification({
+        mess_id: state.activeMessId,
+        title: String(fd.get('title')).trim(),
+        message: String(fd.get('message')).trim(),
+        priority: fd.get('priority'),
+        is_pinned: fd.get('is_pinned') === 'on',
+        created_by: state.user.id,
+      });
+      closeModal();
+      await loadWorkspace();
+      render();
+      showToast('নোটিফিকেশন প্রকাশিত হয়েছে।', 'success');
+    } catch (err) {
+      showToast(err.message || 'পোস্ট করতে সমস্যা হয়েছে।', 'error');
+    }
+  });
+
+  // Profile submit
+  document.getElementById('modal-form-profile')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      state.profile = await updateMyProfile({
+        full_name: String(fd.get('full_name')).trim(),
+        phone: String(fd.get('phone') || '').trim(),
+        blood_group: String(fd.get('blood_group') || ''),
+        home_district: String(fd.get('home_district') || '').trim(),
+        emergency_contact: String(fd.get('emergency_contact') || '').trim(),
+      });
+      closeModal();
+      if (state.activeMessId) await loadWorkspace();
+      render();
+      showToast('প্রোফাইল আপডেট হয়েছে।', 'success');
+    } catch (err) {
+      showToast(err.message || 'আপডেট করতে সমস্যা হয়েছে।', 'error');
+    }
+  });
+
+  // Edit member submit
+  document.getElementById('modal-form-edit-member')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const memberId = e.target.dataset.memberId;
+    const fd = new FormData(e.target);
+    try {
+      await updateMessMember(memberId, {
+        room_no: String(fd.get('room_no') || '').trim(),
+        seat_rent: Number(fd.get('seat_rent')) || 0,
+        status: fd.get('status'),
+      });
+      closeModal();
+      await loadWorkspace();
+      render();
+      showToast('সদস্যের তথ্য আপডেট হয়েছে।', 'success');
+    } catch (err) {
+      showToast(err.message || 'আপডেট করতে সমস্যা হয়েছে।', 'error');
+    }
+  });
+
+  // Edit mess submit
+  document.getElementById('modal-form-edit-mess')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      await updateMessInfo(state.activeMessId, {
+        name: String(fd.get('name')).trim(),
+        address: String(fd.get('address') || '').trim(),
+        contact_phone: String(fd.get('contact_phone') || '').trim(),
+        total_seats: Number(fd.get('total_seats')) || 10,
+        description: String(fd.get('description') || '').trim(),
+      });
+      closeModal();
+      await loadWorkspace();
+      render();
+      showToast('মেসের তথ্য আপডেট হয়েছে।', 'success');
+    } catch (err) {
+      showToast(err.message || 'আপডেট করতে সমস্যা হয়েছে।', 'error');
+    }
+  });
+}
+
+// ============================================================================
+// EVENT BINDING AFTER RENDER
+// ============================================================================
+function bindGlobalEvents() {
+  // Auth screen actions
+  document.getElementById('btn-google-login')?.addEventListener('click', async () => {
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      showToast(err.message || 'Google লগইন শুরু করা যায়নি।', 'error');
+    }
+  });
+
+  document.getElementById('btn-start-demo')?.addEventListener('click', async () => {
+    enableDemoMode('manager');
+    state.activeView = 'dashboard';
+    state.forceOnboarding = false;
+    await bootstrapApp();
+    showToast('লাইভ ডেমো মোড চালু হয়েছে! উপরের বার থেকে রোল বদলে টেস্ট করুন।', 'success');
+  });
+
+  // Theme & Logout
+  document.getElementById('btn-theme-toggle')?.addEventListener('click', toggleTheme);
+  document.getElementById('btn-logout')?.addEventListener('click', async () => {
+    if (isDemoMode()) {
+      disableDemoMode();
+    } else {
+      await signOutSupabase();
+    }
+    state.user = null;
+    state.profile = null;
+    state.workspace = null;
+    state.forceOnboarding = false;
+    syncDemoBanner();
+    render();
+    showToast('সফলভাবে লগআউট হয়েছেন।', 'info');
+  });
+
+  // Mobile sidebar drawer
+  const sidebar = document.getElementById('sidebar');
+  const backdrop = document.getElementById('sidebar-backdrop');
+  const closeDrawer = () => {
+    sidebar?.classList.remove('open');
+    backdrop?.classList.remove('open');
+  };
+  document.getElementById('btn-mobile-menu')?.addEventListener('click', () => {
+    sidebar?.classList.toggle('open');
+    backdrop?.classList.toggle('open');
+  });
+  backdrop?.addEventListener('click', closeDrawer);
+
+  // Navigation items
+  document.querySelectorAll('[data-nav]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const target = btn.dataset.nav;
+      state.activeView = target;
+      state.forceOnboarding = false;
+      closeDrawer();
+      if (target === 'admin' && state.isSuperAdmin) {
+        state.adminMesses = await adminFetchAllMesses();
+      }
+      render();
+    });
+  });
+
+  // Open onboarding / profile / admin
+  document.getElementById('btn-open-onboarding')?.addEventListener('click', () => {
+    state.forceOnboarding = true;
+    closeDrawer();
+    render();
+  });
+  document.getElementById('btn-edit-profile')?.addEventListener('click', () => {
+    closeDrawer();
+    openActionModal('profile');
+  });
+  document.querySelector('[data-open-admin]')?.addEventListener('click', async () => {
+    state.forceOnboarding = false;
+    state.activeView = 'admin';
+    state.adminMesses = await adminFetchAllMesses();
+    render();
+  });
+
+  // Mess switcher & Select mess
+  document.getElementById('mess-switcher')?.addEventListener('change', async (e) => {
+    state.activeMessId = e.target.value;
+    state.forceOnboarding = false;
+    await loadWorkspace();
+    render();
+  });
+  document.querySelectorAll('[data-select-mess]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      state.activeMessId = btn.dataset.selectMess;
+      state.forceOnboarding = false;
+      state.activeView = 'dashboard';
+      await loadWorkspace();
+      render();
+    });
+  });
+  document.getElementById('btn-refresh-status')?.addEventListener('click', async () => {
+    await bootstrapApp();
+    showToast('স্ট্যাটাস রিফ্রেশ করা হয়েছে।', 'info');
+  });
+
+  // Month picker
+  const changeMonth = async (newMonth) => {
+    state.selectedMonth = newMonth;
+    await loadWorkspace();
+    render();
+  };
+  document.getElementById('select-month')?.addEventListener('change', (e) => changeMonth(e.target.value));
+  document.getElementById('btn-prev-month')?.addEventListener('click', () => changeMonth(addMonths(state.selectedMonth, -1)));
+  document.getElementById('btn-next-month')?.addEventListener('click', () => changeMonth(addMonths(state.selectedMonth, 1)));
+
+  // Action Modals
+  document.querySelectorAll('[data-open-modal]').forEach((btn) => {
+    btn.addEventListener('click', () => openActionModal(btn.dataset.openModal));
+  });
+  document.querySelectorAll('[data-edit-member]').forEach((btn) => {
+    btn.addEventListener('click', () => openActionModal('edit-member', btn.dataset.editMember));
+  });
+
+  // Onboarding: Register Mess
+  document.getElementById('form-register-mess')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      await registerMess({
+        name: String(fd.get('name')),
+        address: String(fd.get('address')),
+        contactPhone: String(fd.get('contactPhone')),
+        totalSeats: Number(fd.get('totalSeats')) || 10,
+        description: String(fd.get('description') || ''),
+      });
+      showToast('মেস রেজিস্ট্রেশন জমা হয়েছে! অ্যাডমিন অ্যাপ্রুভ করলে অ্যাক্টিভ হবে।', 'success');
+      await bootstrapApp();
+    } catch (err) {
+      showToast(err.message || 'রেজিস্ট্রেশন ব্যর্থ হয়েছে।', 'error');
+    }
+  });
+
+  // Onboarding: Join Mess
+  document.getElementById('form-join-mess')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      const res = await requestJoinMess({
+        joinCode: String(fd.get('joinCode')),
+        roomNo: String(fd.get('roomNo') || ''),
+        phone: String(fd.get('phone') || ''),
+      });
+      showToast(`${res.mess_name}-এ যোগদানের অনুরোধ পাঠানো হয়েছে!`, 'success');
+      await bootstrapApp();
+    } catch (err) {
+      showToast(err.message || 'অনুরোধ পাঠানো যায়নি।', 'error');
+    }
+  });
+
+  // Meals view handlers
+  document.querySelectorAll('[data-meal-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.mealTab = btn.dataset.mealTab;
+      render();
+    });
+  });
+  document.getElementById('meal-date-picker')?.addEventListener('change', (e) => {
+    state.selectedMealDate = e.target.value;
+    render();
+  });
+  document.getElementById('btn-fill-default-meals')?.addEventListener('click', () => {
+    document.querySelectorAll('[data-meal-row]').forEach((tr) => {
+      const uid = tr.dataset.mealRow;
+      tr.querySelector('[data-field="breakfast"]').value = '0.5';
+      tr.querySelector('[data-field="lunch"]').value = '1';
+      tr.querySelector('[data-field="dinner"]').value = '1';
+      const g = Number(tr.querySelector('[data-field="guest_meal"]').value) || 0;
+      const totCell = tr.querySelector(`[data-row-total="${uid}"]`);
+      if (totCell) totCell.textContent = formatMeal(2.5 + g);
+    });
+    showToast('সবার স্ট্যান্ডার্ড মিল বসানো হয়েছে — এখন সেভ বাটনে ক্লিক করুন।', 'info');
+  });
+  document.getElementById('form-daily-meals')?.addEventListener('input', (e) => {
+    const tr = e.target.closest('[data-meal-row]');
+    if (!tr) return;
+    const uid = tr.dataset.mealRow;
+    const sum =
+      (Number(tr.querySelector('[data-field="breakfast"]')?.value) || 0) +
+      (Number(tr.querySelector('[data-field="lunch"]')?.value) || 0) +
+      (Number(tr.querySelector('[data-field="dinner"]')?.value) || 0) +
+      (Number(tr.querySelector('[data-field="guest_meal"]')?.value) || 0);
+    const totCell = tr.querySelector(`[data-row-total="${uid}"]`);
+    if (totCell) totCell.textContent = formatMeal(sum);
+  });
+  document.getElementById('form-daily-meals')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const entries = [];
+    e.target.querySelectorAll('[data-meal-row]').forEach((tr) => {
+      entries.push({
+        user_id: tr.dataset.mealRow,
+        breakfast: Number(tr.querySelector('[data-field="breakfast"]').value) || 0,
+        lunch: Number(tr.querySelector('[data-field="lunch"]').value) || 0,
+        dinner: Number(tr.querySelector('[data-field="dinner"]').value) || 0,
+        guest_meal: Number(tr.querySelector('[data-field="guest_meal"]').value) || 0,
+        note: tr.querySelector('[data-field="note"]').value.trim(),
+      });
+    });
+    try {
+      await saveDailyMealsBatch(
+        state.activeMessId,
+        state.selectedMonth,
+        state.selectedMealDate,
+        entries,
+        state.user.id
+      );
+      await loadWorkspace();
+      render();
+      showToast('দৈনিক মিল সফলভাবে সেভ হয়েছে!', 'success');
+    } catch (err) {
+      showToast(err.message || 'মিল সেভ করা যায়নি।', 'error');
+    }
+  });
+
+  // Delete Bazar / Deposit / Fixed / Notice
+  document.querySelectorAll('[data-delete-bazar]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!confirm('এই বাজার খরচটি মুছে ফেলতে চান?')) return;
+      try {
+        await deleteBazarExpense(btn.dataset.deleteBazar);
+        await loadWorkspace();
+        render();
+        showToast('বাজার এন্ট্রি মুছে ফেলা হয়েছে।', 'info');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  });
+
+  document.querySelectorAll('[data-delete-deposit]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!confirm('এই জমার এন্ট্রিটি মুছে ফেলতে চান?')) return;
+      try {
+        await deleteDeposit(btn.dataset.deleteDeposit);
+        await loadWorkspace();
+        render();
+        showToast('জমা এন্ট্রি মুছে ফেলা হয়েছে।', 'info');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  });
+
+  document.querySelectorAll('[data-delete-fixed]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!confirm('এই বিলটি মুছে ফেলতে চান?')) return;
+      try {
+        await deleteFixedExpense(btn.dataset.deleteFixed);
+        await loadWorkspace();
+        render();
+        showToast('বিলটি মুছে ফেলা হয়েছে।', 'info');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  });
+
+  document.querySelectorAll('[data-delete-notice]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!confirm('এই নোটিফিকেশনটি মুছে ফেলতে চান?')) return;
+      try {
+        await deleteNotification(btn.dataset.deleteNotice);
+        await loadWorkspace();
+        render();
+        showToast('নোটিশ মুছে ফেলা হয়েছে।', 'info');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  });
+
+  // Auto-generate seat rents for all active members
+  document.getElementById('btn-generate-seat-rents')?.addEventListener('click', async () => {
+    const activeMembers = state.workspace.members.filter(
+      (m) => m.status === 'active' && Number(m.seat_rent) > 0
+    );
+    if (!activeMembers.length) {
+      showToast('প্রথমে সদস্য ট্যাব থেকে সবার সিট ভাড়া সেট করুন।', 'warning');
+      return;
+    }
+    const existingIds = new Set(
+      state.workspace.fixedExpenses
+        .filter((f) => f.category === 'বাসা ভাড়া' && f.split_type === 'individual')
+        .map((f) => f.target_user_id)
+    );
+    const toInsert = activeMembers
+      .filter((m) => !existingIds.has(m.user_id))
+      .map((m) => ({
+        mess_id: state.activeMessId,
+        month_key: state.selectedMonth,
+        category: 'বাসা ভাড়া',
+        title: `${m.room_no || m.profile?.full_name || 'সদস্য'} — মাসিক সিট ভাড়া`,
+        amount: Number(m.seat_rent),
+        split_type: 'individual',
+        target_user_id: m.user_id,
+        expense_date: `${state.selectedMonth}-01`,
+        note: 'অটো সিট ভাড়া',
+        created_by: state.user.id,
+      }));
+    if (!toInsert.length) {
+      showToast('এই মাসের সব সদস্যের সিট ভাড়া ইতোমধ্যেই যুক্ত আছে।', 'info');
+      return;
+    }
+    try {
+      await addFixedExpensesBatch(toInsert);
+      await loadWorkspace();
+      render();
+      showToast(`${toInsert.length} জন সদস্যের সিট ভাড়া যোগ করা হয়েছে!`, 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  // Summary Export CSV & Print
+  document.getElementById('btn-print-sheet')?.addEventListener('click', () => window.print());
+  document.getElementById('btn-export-csv')?.addEventListener('click', () => {
+    const headers = [
+      'সদস্য', 'রুম', 'মোট মিল', 'মিল রেট', 'মিল খরচ', 'মিল জমা', 'মিল ব্যালেন্স',
+      'ভাড়া ও ইউটিলিটি', 'বিল জমা', 'চূড়ান্ত ব্যালেন্স',
+    ];
+    const rows = state.accounting.memberRows.map((r) => [
+      r.name,
+      r.roomNo,
+      formatMeal(r.mealsCount),
+      state.accounting.mealRate.toFixed(2),
+      r.mealCost.toFixed(2),
+      r.mealDeposit.toFixed(2),
+      r.mealBalance.toFixed(2),
+      r.totalFixedShare.toFixed(2),
+      r.fixedDeposit.toFixed(2),
+      r.netBalance.toFixed(2),
+    ]);
+    exportToCsv(`mess-hisab-${state.selectedMonth}.csv`, headers, rows);
+    showToast('CSV ফাইল ডাউনলোড শুরু হয়েছে।', 'success');
+  });
+
+  // Copy Invite Code
+  document.getElementById('btn-copy-invite')?.addEventListener('click', async (e) => {
+    const code = e.currentTarget.dataset.code;
+    const ok = await copyToClipboard(code);
+    showToast(ok ? `ইনভাইট কোড (${code}) কপি হয়েছে!` : 'কপি করা যায়নি।', ok ? 'success' : 'error');
+  });
+
+  // Review Member Join Request
+  document.querySelectorAll('[data-review-member]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const approve = btn.dataset.approve === 'true';
+      try {
+        await reviewMemberJoinRequest(btn.dataset.reviewMember, approve);
+        await loadWorkspace();
+        render();
+        showToast(approve ? 'নতুন সদস্য অ্যাপ্রুভ করা হয়েছে!' : 'অনুরোধ বাতিল করা হয়েছে।', 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  });
+
+  // Assign Monthly Manager
+  document.getElementById('form-assign-manager')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const targetMonth = String(fd.get('targetMonth'));
+    const newManagerId = String(fd.get('newManagerId'));
+    const note = String(fd.get('note') || '').trim();
+    const curMonth = getCurrentDhakaMonth();
+    if (
+      targetMonth === curMonth &&
+      newManagerId !== state.user.id &&
+      !confirm('আপনি চলতি মাসের ম্যানেজার দায়িত্ব অন্যজনকে হস্তান্তর করছেন। এতে আপনার চলতি মাসের ম্যানেজার ক্ষমতা সাথে সাথে চলে যাবে। নিশ্চিত?')
+    ) {
+      return;
+    }
+    try {
+      await assignMonthlyManager(state.activeMessId, targetMonth, newManagerId, note);
+      await loadWorkspace();
+      render();
+      showToast(`${formatMonthBn(targetMonth)}-এর ম্যানেজার সফলভাবে নির্ধারণ করা হয়েছে!`, 'success');
+    } catch (err) {
+      showToast(err.message || 'ম্যানেজার নির্ধারণ করা যায়নি।', 'error');
+    }
+  });
+
+  // Mark All Notices Read
+  document.getElementById('btn-mark-all-read')?.addEventListener('click', async () => {
+    const unreadIds = state.workspace.notifications.filter((n) => !n.isRead).map((n) => n.id);
+    try {
+      await markNotificationsRead(unreadIds, state.user.id);
+      await loadWorkspace();
+      render();
+      showToast('সব নোটিফিকেশন পড়া হিসেবে চিহ্নিত হয়েছে।', 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  // Super Admin Review Mess
+  document.getElementById('btn-reload-admin')?.addEventListener('click', async () => {
+    state.adminMesses = await adminFetchAllMesses();
+    render();
+    showToast('তালিকা রিফ্রেশ হয়েছে।', 'info');
+  });
+
+  document.querySelectorAll('[data-admin-review]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const messId = btn.dataset.adminReview;
+      const decision = btn.dataset.decision;
+      let note = '';
+      if (decision === 'rejected' || decision === 'suspended') {
+        note = prompt('কারণ বা নোট লিখুন (ঐচ্ছিক):') || '';
+      }
+      try {
+        await adminReviewMess(messId, decision, note);
+        state.adminMesses = await adminFetchAllMesses();
+        state.myMesses = await fetchMyMesses(state.user.id);
+        render();
+        showToast(
+          decision === 'active' ? 'মেস সফলভাবে অ্যাপ্রুভ ও অ্যাক্টিভ হয়েছে!' : 'মেস স্ট্যাটাস আপডেট হয়েছে।',
+          'success'
+        );
+      } catch (err) {
+        showToast(err.message || 'অ্যাকশন সম্পন্ন করা যায়নি।', 'error');
+      }
+    });
+  });
+}
+
+// ============================================================================
+// INIT APP & AUTH LISTENER
+// ============================================================================
+initTheme();
+
+async function start() {
+  if (isSupabaseConfigured()) {
+    const sb = await getSupabase();
+    sb.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_IN' || event === 'SIGNED_OUT' || event === 'TOKEN_REFRESHED') {
+        bootstrapApp();
+      }
+    });
+  }
+  await bootstrapApp();
+}
+
+start();

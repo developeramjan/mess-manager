@@ -1,0 +1,1786 @@
+import { CONFIG, isSupabaseConfigured } from './config.js';
+import {
+  addMonths,
+  escapeHtml,
+  formatDateBn,
+  formatDateTimeBn,
+  formatMeal,
+  formatMoney,
+  formatMonthBn,
+  getCurrentDhakaMonth,
+  getDaysInMonth,
+  getInitials,
+  getMonthOptions,
+  getPriorityMeta,
+  getStatusBadge,
+} from './utils.js';
+
+function renderAvatar(profile, small = false) {
+  const name = profile?.full_name || 'সদস্য';
+  const cls = small ? 'avatar avatar-sm' : 'avatar';
+  if (profile?.avatar_url) {
+    return `<span class="${cls}"><img src="${escapeHtml(profile.avatar_url)}" alt="${escapeHtml(name)}" referrerpolicy="no-referrer" /></span>`;
+  }
+  return `<span class="${cls}">${escapeHtml(getInitials(name))}</span>`;
+}
+
+// ============================================================================
+// 1. AUTH / LOGIN SCREEN
+// ============================================================================
+export function renderAuthScreen() {
+  const configured = isSupabaseConfigured();
+  return `
+    <div class="auth-screen">
+      <div class="auth-wrapper">
+        <section class="auth-hero">
+          <div>
+            <span class="brand-pill">🏠 ডিজিটাল মেস ম্যানেজমেন্ট</span>
+            <h1>${escapeHtml(CONFIG.APP_NAME)}</h1>
+            <p>আপনার মেসের দৈনিক মিল, বাজার, টাকা জমা, বাসা ভাড়া ও ইউটিলিটি বিল — সব হিসাব এখন এক জায়গায়, সম্পূর্ণ স্বচ্ছ ও ঝামেলামুক্ত।</p>
+            <ul class="feature-list">
+              <li><span class="feature-dot">✓</span><span><strong>গুগল দিয়ে ১ ক্লিকে লগইন:</strong> কোনো পাসওয়ার্ড মনে রাখার ঝামেলা নেই।</span></li>
+              <li><span class="feature-dot">✓</span><span><strong>অ্যাডমিন অ্যাপ্রুভাল সিস্টেম:</strong> নতুন মেস রেজিস্ট্রেশন অ্যাডমিন অ্যাপ্রুভ করলে অ্যাক্টিভ হবে।</span></li>
+              <li><span class="feature-dot">✓</span><span><strong>মাসিক ম্যানেজার রোটেশন:</strong> বর্তমান ম্যানেজার আগে থেকেই পরবর্তী মাসের ম্যানেজার অ্যাসাইন করে রাখতে পারবেন।</span></li>
+              <li><span class="feature-dot">✓</span><span><strong>পার্ট বাই পার্ট হিসাব:</strong> মিল রেট, বাজার, জমা, বাসা ভাড়া, বিদ্যুৎ-গ্যাস-ওয়াইফাই-বুয়া বিল সব আলাদাভাবে।</span></li>
+              <li><span class="feature-dot">✓</span><span><strong>স্বচ্ছতা ও জরুরি নোটিফিকেশন:</strong> মেসের সবাই সব হিসাব ও গুরুত্বপূর্ণ নোটিশ সরাসরি দেখতে পারবে।</span></li>
+            </ul>
+          </div>
+          <div style="margin-top:24px;font-size:0.82rem;opacity:0.82;">
+            GitHub Pages + Supabase দ্বারা চালিত • নিরাপদ ও মোবাইল-বান্ধব
+          </div>
+        </section>
+
+        <section class="auth-card">
+          <div style="margin-bottom:22px;">
+            <h2 style="margin:0 0 6px;font-size:1.5rem;">স্বাগতম!</h2>
+            <p class="text-muted" style="margin:0;font-size:0.94rem;">
+              আপনার গুগল অ্যাকাউন্ট দিয়ে লগইন করে মেসের হিসাব দেখুন অথবা নতুন মেস রেজিস্ট্রেশন করুন।
+            </p>
+          </div>
+
+          <button type="button" class="google-btn" id="btn-google-login" ${configured ? '' : 'disabled'}>
+            <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+              <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+              <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
+              <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+            </svg>
+            <span>Google দিয়ে লগইন করুন</span>
+          </button>
+
+          ${
+            !configured
+              ? `
+            <div class="alert alert-important" style="margin-top:16px;">
+              <span>⚙️</span>
+              <div>
+                <strong>Supabase এখনো সংযুক্ত হয়নি</strong><br />
+                <span style="font-size:0.84rem;">
+                  <code>js/config.js</code> ফাইলে আপনার Supabase URL এবং Anon Key বসালেই Google Login চালু হয়ে যাবে। তার আগে নিচের বাটনে ক্লিক করে পুরো অ্যাপের <strong>লাইভ ডেমো</strong> ঘুরে দেখতে পারেন!
+                </span>
+              </div>
+            </div>
+            <button type="button" class="btn btn-primary" id="btn-start-demo" style="margin-top:14px;width:100%;padding:12px;">
+              🚀 লাইভ ডেমো প্রিভিউ দেখুন
+            </button>
+          `
+              : `
+            <p class="text-muted" style="margin-top:16px;font-size:0.82rem;text-align:center;">
+              লগইন করার পর আপনি নতুন মেস রেজিস্ট্রেশন করতে বা ইনভাইট কোড দিয়ে আপনার মেসে যোগ দিতে পারবেন।
+            </p>
+          `
+          }
+        </section>
+      </div>
+    </div>
+  `;
+}
+
+// ============================================================================
+// 2. ONBOARDING / PENDING APPROVAL SCREEN
+// ============================================================================
+export function renderOnboardingScreen(state) {
+  const { profile, isSuperAdmin, myMesses } = state;
+
+  const statusCards = (myMesses || [])
+    .map(({ mess, membership }) => {
+      const st = getStatusBadge(mess.status);
+      const memSt = getStatusBadge(membership.status);
+      let infoLine = '';
+      if (mess.status === 'pending') {
+        infoLine = 'আপনার মেস রেজিস্ট্রেশনটি সুপার অ্যাডমিনের অ্যাপ্রুভালের অপেক্ষায় আছে। অ্যাপ্রুভ হলেই আপনি ম্যানেজার হিসেবে সব কার্যক্রম শুরু করতে পারবেন।';
+      } else if (mess.status === 'rejected') {
+        infoLine = `অ্যাডমিন রেজিস্ট্রেশনটি বাতিল করেছেন। ${mess.admin_note ? 'কারণ: ' + mess.admin_note : ''}`;
+      } else if (mess.status === 'suspended') {
+        infoLine = `এই মেসটি সাময়িকভাবে স্থগিত রয়েছে। ${mess.admin_note ? 'নোট: ' + mess.admin_note : ''}`;
+      } else if (membership.status === 'pending') {
+        infoLine = 'আপনার মেসে যোগদানের অনুরোধটি পাঠানো হয়েছে। মেসের বর্তমান ম্যানেজার অ্যাপ্রুভ করলেই আপনি ভেতরে ঢুকতে পারবেন।';
+      }
+      return `
+        <div class="card">
+          <div class="card-header" style="margin-bottom:8px;">
+            <div>
+              <h3 class="card-title">🏠 ${escapeHtml(mess.name)}</h3>
+              <p class="card-subtitle">${escapeHtml(mess.address || 'ঠিকানা যুক্ত হয়নি')}</p>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <span class="badge ${st.cls}">মেস: ${st.label}</span>
+              ${membership.status !== 'active' ? `<span class="badge ${memSt.cls}">সদস্যপদ: ${memSt.label}</span>` : ''}
+            </div>
+          </div>
+          <p class="text-muted" style="margin:0 0 12px;font-size:0.9rem;">${escapeHtml(infoLine)}</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            ${
+              mess.status === 'active' && membership.status === 'active'
+                ? `<button type="button" class="btn btn-primary btn-sm" data-select-mess="${escapeHtml(mess.id)}">এই মেসে প্রবেশ করুন →</button>`
+                : `<button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-status">🔄 স্ট্যাটাস রিফ্রেশ করুন</button>`
+            }
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  return `
+    <div style="min-height:100dvh;background:var(--bg);padding-bottom:40px;">
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="brand-logo" style="width:34px;height:34px;font-size:1rem;">ম</div>
+          <h1 class="topbar-title">${escapeHtml(CONFIG.APP_NAME)}</h1>
+        </div>
+        <div class="topbar-right">
+          ${
+            isSuperAdmin
+              ? `<button type="button" class="btn btn-primary btn-sm" data-open-admin="true">🛡️ সুপার অ্যাডমিন প্যানেল</button>`
+              : ''
+          }
+          <button type="button" class="btn-icon" id="btn-theme-toggle" title="থিম পরিবর্তন">🌓</button>
+          <div class="user-chip">
+            ${renderAvatar(profile, true)}
+            <span style="font-size:0.88rem;font-weight:600;">${escapeHtml(profile?.full_name || '')}</span>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-logout">লগআউট</button>
+        </div>
+      </header>
+
+      <div class="onboarding-container stack">
+        ${
+          statusCards
+            ? `<div class="stack"><h2 style="margin:0;font-size:1.15rem;">আপনার মেস স্ট্যাটাস</h2>${statusCards}</div>`
+            : ''
+        }
+
+        <div class="grid-2">
+          <!-- Register New Mess -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">✨ নতুন মেস রেজিস্ট্রেশন করুন</h2>
+                <p class="card-subtitle">রেজিস্ট্রেশন করলে অ্যাডমিন যাচাই করে অ্যাপ্রুভ করবেন, এরপর মেস অ্যাক্টিভ হবে।</p>
+              </div>
+            </div>
+            <form id="form-register-mess" class="form-grid">
+              <div class="form-group full">
+                <label class="form-label" for="reg-mess-name">মেসের নাম *</label>
+                <input class="form-input" id="reg-mess-name" name="name" required placeholder="যেমন: স্বপ্ননীড় ছাত্রাবাস" />
+              </div>
+              <div class="form-group full">
+                <label class="form-label" for="reg-mess-address">মেসের ঠিকানা *</label>
+                <input class="form-input" id="reg-mess-address" name="address" required placeholder="বাসা নং, রোড, এলাকা, শহর" />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="reg-mess-phone">যোগাযোগের মোবাইল *</label>
+                <input class="form-input" id="reg-mess-phone" name="contactPhone" required placeholder="017XXXXXXXX" value="${escapeHtml(profile?.phone || '')}" />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="reg-mess-seats">মোট সিট সংখ্যা</label>
+                <input class="form-input" id="reg-mess-seats" name="totalSeats" type="number" min="1" max="500" value="10" />
+              </div>
+              <div class="form-group full">
+                <label class="form-label" for="reg-mess-desc">মেস সম্পর্কে তথ্য (ঐচ্ছিক)</label>
+                <textarea class="form-textarea" id="reg-mess-desc" name="description" placeholder="খাবার নিয়ম, মিল সিস্টেম বা অন্যান্য তথ্য..."></textarea>
+              </div>
+              <div class="form-group full">
+                <button type="submit" class="btn btn-primary" style="width:100%;">📩 রেজিস্ট্রেশন জমা দিন</button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Join Existing Mess -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">🔑 বিদ্যমান মেসে যোগ দিন</h2>
+                <p class="card-subtitle">আপনার মেসের ম্যানেজারের কাছ থেকে ইনভাইট কোড নিয়ে নিচে দিন।</p>
+              </div>
+            </div>
+            <form id="form-join-mess" class="form-grid">
+              <div class="form-group full">
+                <label class="form-label" for="join-code">মেস ইনভাইট কোড *</label>
+                <input class="form-input" id="join-code" name="joinCode" required placeholder="যেমন: MS-7K4P9X" style="text-transform:uppercase;letter-spacing:0.06em;font-weight:700;" />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="join-room">রুম / সিট নং</label>
+                <input class="form-input" id="join-room" name="roomNo" placeholder="যেমন: রুম ১০২ (সিট এ)" />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="join-phone">আপনার মোবাইল নম্বর</label>
+                <input class="form-input" id="join-phone" name="phone" placeholder="017XXXXXXXX" value="${escapeHtml(profile?.phone || '')}" />
+              </div>
+              <div class="form-group full">
+                <button type="submit" class="btn btn-secondary" style="width:100%;">🤝 যোগদানের অনুরোধ পাঠান</button>
+              </div>
+            </form>
+
+            <div class="alert alert-info" style="margin-top:18px;">
+              <span>ℹ️</span>
+              <div style="font-size:0.85rem;">
+                অনুরোধ পাঠানোর পর আপনার মেসের বর্তমান ম্যানেজার <strong>সদস্য</strong> ট্যাব থেকে অ্যাপ্রুভ করলেই আপনি মেসের সব হিসাব দেখতে পারবেন।
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// ============================================================================
+// 3. MAIN APPLICATION SHELL
+// ============================================================================
+const NAV_ITEMS = [
+  { id: 'dashboard', icon: '📊', label: 'ড্যাশবোর্ড', section: 'হিসাব ও ওভারভিউ' },
+  { id: 'meals', icon: '🍛', label: 'দৈনিক মিল হিসাব', section: 'হিসাব ও ওভারভিউ' },
+  { id: 'bazar', icon: '🛒', label: 'বাজার ও খাবার খরচ', section: 'হিসাব ও ওভারভিউ' },
+  { id: 'deposits', icon: '💵', label: 'টাকা জমা (ডিপোজিট)', section: 'হিসাব ও ওভারভিউ' },
+  { id: 'bills', icon: '🏠', label: 'ভাড়া ও ইউটিলিটি বিল', section: 'হিসাব ও ওভারভিউ' },
+  { id: 'summary', icon: '📑', label: 'মাসিক চূড়ান্ত হিসাব', section: 'হিসাব ও ওভারভিউ' },
+  { id: 'members', icon: '👥', label: 'সদস্য ও মেসের তথ্য', section: 'পরিচালনা' },
+  { id: 'managers', icon: '👑', label: 'ম্যানেজার রোটেশন', section: 'পরিচালনা' },
+  { id: 'notices', icon: '🔔', label: 'নোটিফিকেশন বোর্ড', section: 'পরিচালনা' },
+];
+
+export function renderAppShell(state, contentHtml) {
+  const {
+    profile,
+    isSuperAdmin,
+    workspace,
+    selectedMonth,
+    activeView,
+    myMesses,
+    activeMessId,
+  } = state;
+
+  const mess = workspace?.mess;
+  const isCurrentManager = Boolean(
+    mess && mess.status === 'active' && workspace.currentManagerId === profile.id
+  );
+  const unreadCount = (workspace?.notifications || []).filter((n) => !n.isRead).length;
+  const pendingMembersCount = (workspace?.members || []).filter((m) => m.status === 'pending').length;
+
+  const curMonth = getCurrentDhakaMonth();
+  const monthOptions = getMonthOptions(curMonth);
+  if (!monthOptions.some((o) => o.value === selectedMonth)) {
+    monthOptions.push({ value: selectedMonth, label: formatMonthBn(selectedMonth) });
+    monthOptions.sort((a, b) => a.value.localeCompare(b.value));
+  }
+
+  const activeMessesList = (myMesses || []).filter(
+    (x) => x.mess.status === 'active' && x.membership.status === 'active'
+  );
+
+  let lastSection = '';
+  const navHtml = NAV_ITEMS.map((item) => {
+    let secHeader = '';
+    if (item.section !== lastSection) {
+      lastSection = item.section;
+      secHeader = `<div class="nav-section-label">${item.section}</div>`;
+    }
+    let badge = '';
+    if (item.id === 'notices' && unreadCount > 0) {
+      badge = `<span class="nav-badge">${unreadCount}</span>`;
+    } else if (item.id === 'members' && isCurrentManager && pendingMembersCount > 0) {
+      badge = `<span class="nav-badge">${pendingMembersCount}</span>`;
+    }
+    return `
+      ${secHeader}
+      <button type="button" class="nav-item ${activeView === item.id ? 'active' : ''}" data-nav="${item.id}">
+        <span>${item.icon}</span>
+        <span>${item.label}</span>
+        ${badge}
+      </button>
+    `;
+  }).join('');
+
+  const adminNavHtml = isSuperAdmin
+    ? `
+      <div class="nav-section-label">সুপার অ্যাডমিন</div>
+      <button type="button" class="nav-item ${activeView === 'admin' ? 'active' : ''}" data-nav="admin">
+        <span>🛡️</span>
+        <span>মেস অ্যাপ্রুভাল প্যানেল</span>
+      </button>
+    `
+    : '';
+
+  const pageMeta =
+    activeView === 'admin'
+      ? { title: 'সুপার অ্যাডমিন — মেস অ্যাপ্রুভাল প্যানেল' }
+      : { title: NAV_ITEMS.find((n) => n.id === activeView)?.label || 'ড্যাশবোর্ড' };
+
+  return `
+    <div class="app-shell">
+      <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
+      <aside class="sidebar" id="sidebar">
+        <div class="sidebar-brand">
+          <div class="brand-logo">মে</div>
+          <div class="brand-text">
+            <strong>${escapeHtml(mess?.name || CONFIG.APP_NAME)}</strong>
+            <span>${isCurrentManager ? '👑 বর্তমান ম্যানেজার' : isSuperAdmin && !mess ? '🛡️ সুপার অ্যাডমিন' : '👤 মেস সদস্য'}</span>
+          </div>
+        </div>
+
+        <nav class="sidebar-nav" aria-label="প্রধান মেনু">
+          ${mess ? navHtml : ''}
+          ${adminNavHtml}
+          <div class="nav-section-label">অ্যাকাউন্ট</div>
+          <button type="button" class="nav-item" id="btn-open-onboarding">
+            <span>➕</span>
+            <span>নতুন মেস / যোগ দিন</span>
+          </button>
+          <button type="button" class="nav-item" id="btn-edit-profile">
+            <span>⚙️</span>
+            <span>আমার প্রোফাইল</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-footer">
+          ${
+            activeMessesList.length > 1
+              ? `
+            <select class="form-select" id="mess-switcher" style="font-size:0.84rem;padding:6px 8px;" aria-label="মেস পরিবর্তন">
+              ${activeMessesList
+                .map(
+                  (x) =>
+                    `<option value="${escapeHtml(x.mess.id)}" ${x.mess.id === activeMessId ? 'selected' : ''}>🏠 ${escapeHtml(x.mess.name)}</option>`
+                )
+                .join('')}
+            </select>
+          `
+              : ''
+          }
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <div class="user-chip" style="min-width:0;">
+              ${renderAvatar(profile, true)}
+              <div style="min-width:0;">
+                <div style="font-size:0.84rem;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(profile?.full_name || '')}</div>
+                <div style="font-size:0.74rem;color:var(--text-soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(profile?.email || '')}</div>
+              </div>
+            </div>
+            <button type="button" class="btn-icon" id="btn-logout" title="লগআউট" aria-label="লগআউট">🚪</button>
+          </div>
+        </div>
+      </aside>
+
+      <div class="main-area">
+        <header class="topbar">
+          <div class="topbar-left">
+            <button type="button" class="btn-icon mobile-menu-btn" id="btn-mobile-menu" aria-label="মেনু">☰</button>
+            <h1 class="topbar-title">${escapeHtml(pageMeta.title)}</h1>
+          </div>
+          <div class="topbar-right">
+            ${
+              mess && activeView !== 'admin'
+                ? `
+              <div class="month-picker" title="মাস পরিবর্তন করুন">
+                <button type="button" class="btn-ghost btn-sm" id="btn-prev-month" style="padding:3px 7px;" aria-label="আগের মাস">◀</button>
+                <select id="select-month" aria-label="মাস নির্বাচন">
+                  ${monthOptions
+                    .map(
+                      (o) =>
+                        `<option value="${o.value}" ${o.value === selectedMonth ? 'selected' : ''}>${o.label}</option>`
+                    )
+                    .join('')}
+                </select>
+                <button type="button" class="btn-ghost btn-sm" id="btn-next-month" style="padding:3px 7px;" aria-label="পরের মাস">▶</button>
+              </div>
+              <button type="button" class="btn-icon" data-nav="notices" title="নোটিফিকেশন" aria-label="নোটিফিকেশন">
+                🔔
+                ${unreadCount > 0 ? `<span style="position:absolute;top:-4px;right:-4px;background:var(--danger);color:#fff;font-size:0.68rem;font-weight:700;padding:1px 5px;border-radius:99px;">${unreadCount}</span>` : ''}
+              </button>
+            `
+                : ''
+            }
+            <button type="button" class="btn-icon" id="btn-theme-toggle" title="থিম পরিবর্তন (ডার্ক/লাইট)" aria-label="থিম পরিবর্তন">🌓</button>
+          </div>
+        </header>
+
+        <main class="main-content">
+          ${contentHtml}
+        </main>
+      </div>
+
+      ${
+        mess
+          ? `
+        <nav class="mobile-bottom-nav" aria-label="দ্রুত নেভিগেশন">
+          <button type="button" class="${activeView === 'dashboard' ? 'active' : ''}" data-nav="dashboard"><span>📊</span>হোম</button>
+          <button type="button" class="${activeView === 'meals' ? 'active' : ''}" data-nav="meals"><span>🍛</span>মিল</button>
+          <button type="button" class="${activeView === 'bazar' ? 'active' : ''}" data-nav="bazar"><span>🛒</span>বাজার</button>
+          <button type="button" class="${activeView === 'summary' ? 'active' : ''}" data-nav="summary"><span>📑</span>হিসাব</button>
+          <button type="button" class="${activeView === 'notices' ? 'active' : ''}" data-nav="notices"><span>🔔</span>নোটিশ${unreadCount > 0 ? ` (${unreadCount})` : ''}</button>
+        </nav>
+      `
+          : ''
+      }
+    </div>
+  `;
+}
+
+// ============================================================================
+// 4. VIEW: DASHBOARD
+// ============================================================================
+export function renderDashboardView(state) {
+  const { workspace, accounting, profile, selectedMonth } = state;
+  const curMonth = getCurrentDhakaMonth();
+  const nextMonth = addMonths(curMonth, 1);
+  const isCurrentManager = workspace.currentManagerId === profile.id;
+
+  const memberMap = new Map(workspace.members.map((m) => [m.user_id, m]));
+  const currentManagerMember = memberMap.get(workspace.currentManagerId);
+  const nextManagerRow = workspace.monthlyManagers.find((m) => m.month_key === nextMonth);
+  const myRow = accounting.memberRows.find((r) => r.userId === profile.id);
+
+  const pinnedNotices = workspace.notifications
+    .filter((n) => n.is_pinned || n.priority === 'urgent')
+    .slice(0, 3);
+
+  const pinnedHtml = pinnedNotices.length
+    ? `
+      <div class="stack" style="gap:10px;margin-bottom:18px;">
+        ${pinnedNotices
+          .map((n) => {
+            const p = getPriorityMeta(n.priority);
+            const alertCls = n.priority === 'urgent' ? 'alert-urgent' : n.priority === 'important' ? 'alert-important' : 'alert-info';
+            return `
+              <div class="alert ${alertCls}">
+                <span style="font-size:1.2rem;">${p.icon}</span>
+                <div style="flex:1;">
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <strong>${escapeHtml(n.title)}</strong>
+                    <span class="badge ${p.cls}">${p.label}</span>
+                    <span class="text-muted" style="font-size:0.78rem;">${formatDateTimeBn(n.created_at)}</span>
+                  </div>
+                  <div style="margin-top:3px;font-size:0.9rem;">${escapeHtml(n.message)}</div>
+                </div>
+              </div>
+            `;
+          })
+          .join('')}
+      </div>
+    `
+    : '';
+
+  return `
+    ${pinnedHtml}
+
+    <!-- Manager & Month Banner -->
+    <div class="card" style="margin-bottom:18px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;">
+      <div style="display:flex;flex-wrap:wrap;gap:18px;align-items:center;">
+        <div>
+          <div class="text-muted" style="font-size:0.8rem;">নির্বাচিত মাস</div>
+          <div style="font-size:1.15rem;font-weight:700;">📅 ${formatMonthBn(selectedMonth)}</div>
+        </div>
+        <div style="border-left:1px solid var(--border);padding-left:16px;">
+          <div class="text-muted" style="font-size:0.8rem;">বর্তমান মাসের ম্যানেজার (${formatMonthBn(curMonth)})</div>
+          <div style="font-weight:700;">👑 ${escapeHtml(currentManagerMember?.profile?.full_name || 'নির্ধারিত নয়')}</div>
+        </div>
+        <div style="border-left:1px solid var(--border);padding-left:16px;">
+          <div class="text-muted" style="font-size:0.8rem;">পরবর্তী মাসের ম্যানেজার (${formatMonthBn(nextMonth)})</div>
+          <div style="font-weight:700;">
+            ${
+              nextManagerRow
+                ? `🗓️ ${escapeHtml(nextManagerRow.manager?.full_name || memberMap.get(nextManagerRow.manager_user_id)?.profile?.full_name || 'নির্ধারিত')}`
+                : `<span class="text-warning">এখনো নির্ধারণ করা হয়নি</span>`
+            }
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        ${
+          isCurrentManager
+            ? `
+          <button type="button" class="btn btn-primary btn-sm" data-nav="meals">+ আজকের মিল</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-open-modal="bazar">+ বাজার খরচ</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-open-modal="deposit">+ টাকা জমা</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-nav="managers">👑 পরবর্তী ম্যানেজার</button>
+        `
+            : `<button type="button" class="btn btn-secondary btn-sm" data-nav="summary">📑 পুরো হিসাব দেখুন</button>`
+        }
+      </div>
+    </div>
+
+    <!-- Top Mess KPIs -->
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <span class="kpi-label">মোট মিল <span>🍛</span></span>
+        <span class="kpi-value">${formatMeal(accounting.totalMeals)}</span>
+        <span class="kpi-sub">সক্রিয় সদস্য: ${accounting.activeMemberCount} জন</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">মোট বাজার খরচ <span>🛒</span></span>
+        <span class="kpi-value">${formatMoney(accounting.totalBazar)}</span>
+        <span class="kpi-sub">বাজার এন্ট্রি: ${workspace.bazar.length} টি</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">বর্তমান মিল রেট <span>⚖️</span></span>
+        <span class="kpi-value" style="color:var(--primary);">${formatMoney(accounting.mealRate)}</span>
+        <span class="kpi-sub">প্রতি মিল গড় খরচ</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">মোট মিল জমা <span>💵</span></span>
+        <span class="kpi-value">${formatMoney(accounting.totalMealDeposits)}</span>
+        <span class="kpi-sub">মিল ক্যাশ হাতে: <strong class="${accounting.mealCashInHand >= 0 ? 'text-success' : 'text-danger'}">${formatMoney(accounting.mealCashInHand)}</strong></span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">মোট ভাড়া ও ইউটিলিটি <span>🏠</span></span>
+        <span class="kpi-value">${formatMoney(accounting.totalFixedAll)}</span>
+        <span class="kpi-sub">সমান ভাগ জনপ্রতি: ${formatMoney(accounting.equalSharePerActive)}</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">ম্যানেজারের হাতে মোট ক্যাশ <span>🏦</span></span>
+        <span class="kpi-value ${accounting.totalCashInHand >= 0 ? 'text-success' : 'text-danger'}">${formatMoney(accounting.totalCashInHand)}</span>
+        <span class="kpi-sub">মোট জমা ${formatMoney(accounting.totalDeposits)}</span>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <!-- My Personal Accounting Card -->
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">👤 আমার ব্যক্তিগত হিসাব (${formatMonthBn(selectedMonth)})</h2>
+            <p class="card-subtitle">${escapeHtml(profile.full_name)} • ${escapeHtml(myRow?.roomNo || 'সদস্য')}</p>
+          </div>
+          ${
+            myRow
+              ? `<span class="badge ${myRow.netBalance >= -0.01 ? 'badge-success' : 'badge-danger'}" style="font-size:0.86rem;padding:5px 12px;">
+                  ${myRow.netBalance >= -0.01 ? 'ফেরত পাবেন' : 'বকেয়া আছে'}: ${formatMoney(Math.abs(myRow.netBalance))}
+                </span>`
+              : ''
+          }
+        </div>
+        ${
+          myRow
+            ? `
+          <div class="table-wrap">
+            <table class="data-table" style="min-width:100%;">
+              <tbody>
+                <tr><td>আমার মোট মিল</td><td class="num fw-700">${formatMeal(myRow.mealsCount)} টি</td></tr>
+                <tr><td>মিল খরচ (${formatMeal(myRow.mealsCount)} × ${formatMoney(accounting.mealRate)})</td><td class="num">${formatMoney(myRow.mealCost)}</td></tr>
+                <tr><td>আমার মিল জমা</td><td class="num text-success">${formatMoney(myRow.mealDeposit)}</td></tr>
+                <tr><td>মিল ব্যালেন্স (+/-)</td><td class="num fw-700 ${myRow.mealBalance >= -0.01 ? 'text-success' : 'text-danger'}">${formatMoney(myRow.mealBalance, true)}</td></tr>
+                <tr><td>ভাড়া ও ইউটিলিটি শেয়ার</td><td class="num">${formatMoney(myRow.totalFixedShare)}</td></tr>
+                <tr><td>বিল/ভাড়া জমা</td><td class="num text-success">${formatMoney(myRow.fixedDeposit)}</td></tr>
+                <tr><td>বিল ব্যালেন্স (+/-)</td><td class="num fw-700 ${myRow.fixedBalance >= -0.01 ? 'text-success' : 'text-danger'}">${formatMoney(myRow.fixedBalance, true)}</td></tr>
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td>সর্বমোট চূড়ান্ত ব্যালেন্স</td>
+                  <td class="num ${myRow.netBalance >= -0.01 ? 'text-success' : 'text-danger'}">${formatMoney(myRow.netBalance, true)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        `
+            : `<p class="text-muted">এই মাসে আপনার কোনো হিসাব এখনো যুক্ত হয়নি।</p>`
+        }
+      </div>
+
+      <!-- Recent Bazar & Fixed Breakdown -->
+      <div class="stack">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">🛒 সাম্প্রতিক বাজার</h2>
+            <button type="button" class="btn btn-ghost btn-sm" data-nav="bazar">সব দেখুন →</button>
+          </div>
+          ${
+            workspace.bazar.length
+              ? `
+            <div class="stack" style="gap:10px;">
+              ${workspace.bazar
+                .slice(0, 4)
+                .map(
+                  (b) => `
+                <div style="display:flex;justify-content:space-between;gap:12px;padding-bottom:10px;border-bottom:1px solid var(--border);">
+                  <div>
+                    <div style="font-weight:600;font-size:0.92rem;">${escapeHtml(b.items_description)}</div>
+                    <div class="text-muted" style="font-size:0.8rem;">${formatDateBn(b.expense_date)} • ${escapeHtml(b.shopper_name || 'সদস্য')} • <span class="badge badge-muted">${escapeHtml(b.category)}</span></div>
+                  </div>
+                  <div class="fw-700" style="white-space:nowrap;">${formatMoney(b.amount)}</div>
+                </div>
+              `
+                )
+                .join('')}
+            </div>
+          `
+              : `<div class="empty-state" style="padding:20px;">এই মাসে এখনো কোনো বাজার এন্ট্রি হয়নি।</div>`
+          }
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">🏠 ভাড়া ও ইউটিলিটি সারাংশ</h2>
+            <button type="button" class="btn btn-ghost btn-sm" data-nav="bills">বিস্তারিত →</button>
+          </div>
+          ${
+            accounting.fixedByCategory.length
+              ? `
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;">
+              ${accounting.fixedByCategory
+                .map(
+                  ([cat, amt]) => `
+                <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:10px 12px;">
+                  <div class="text-muted" style="font-size:0.8rem;">${escapeHtml(cat)}</div>
+                  <div class="fw-700" style="font-size:1.05rem;">${formatMoney(amt)}</div>
+                </div>
+              `
+                )
+                .join('')}
+            </div>
+          `
+              : `<div class="empty-state" style="padding:18px;">এই মাসে এখনো কোনো ফিক্সড/ইউটিলিটি বিল যোগ করা হয়নি।</div>`
+          }
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// ============================================================================
+// 5. VIEW: DAILY MEALS & MONTHLY MATRIX
+// ============================================================================
+export function renderMealsView(state) {
+  const { workspace, selectedMonth, selectedMealDate, mealTab, profile } = state;
+  const isCurrentManager = workspace.currentManagerId === profile.id;
+  const activeMembers = workspace.members.filter((m) => m.status === 'active');
+
+  // Map existing meals for selectedMealDate
+  const dayMealsMap = new Map();
+  for (const m of workspace.meals) {
+    if (m.meal_date === selectedMealDate) {
+      dayMealsMap.set(m.user_id, m);
+    }
+  }
+
+  // Monthly matrix data
+  const days = getDaysInMonth(selectedMonth);
+  const matrixMap = new Map(); // `${userId}_${date}` -> sum
+  const memberMonthTotals = new Map();
+  const dayTotals = new Map();
+
+  for (const m of workspace.meals) {
+    const s =
+      (Number(m.breakfast) || 0) +
+      (Number(m.lunch) || 0) +
+      (Number(m.dinner) || 0) +
+      (Number(m.guest_meal) || 0);
+    matrixMap.set(`${m.user_id}_${m.meal_date}`, s);
+    memberMonthTotals.set(m.user_id, (memberMonthTotals.get(m.user_id) || 0) + s);
+    dayTotals.set(m.meal_date, (dayTotals.get(m.meal_date) || 0) + s);
+  }
+
+  const dailyViewHtml = `
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">🍛 দৈনিক মিল এন্ট্রি ও তালিকা</h2>
+          <p class="card-subtitle">সকাল (০.৫/১), দুপুর, রাত ও গেস্ট মিল একসাথে হিসাব রাখুন।</p>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <label class="form-label" for="meal-date-picker" style="margin:0;">তারিখ:</label>
+          <input type="date" id="meal-date-picker" class="form-input" style="width:auto;" value="${escapeHtml(selectedMealDate)}" min="${selectedMonth}-01" max="${days[days.length - 1]}" />
+          ${
+            isCurrentManager
+              ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-fill-default-meals">⚡ সবার স্ট্যান্ডার্ড মিল (0.5 / 1 / 1)</button>`
+              : ''
+          }
+        </div>
+      </div>
+
+      <form id="form-daily-meals">
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>সদস্য</th>
+                <th class="center">সকাল</th>
+                <th class="center">দুপুর</th>
+                <th class="center">রাত</th>
+                <th class="center">গেস্ট মিল</th>
+                <th class="center">আজকের মোট</th>
+                <th>নোট</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${activeMembers
+                .map((m) => {
+                  const rec = dayMealsMap.get(m.user_id) || { breakfast: 0, lunch: 0, dinner: 0, guest_meal: 0, note: '' };
+                  const rowSum =
+                    (Number(rec.breakfast) || 0) +
+                    (Number(rec.lunch) || 0) +
+                    (Number(rec.dinner) || 0) +
+                    (Number(rec.guest_meal) || 0);
+                  const dis = isCurrentManager ? '' : 'disabled';
+                  return `
+                    <tr data-meal-row="${escapeHtml(m.user_id)}">
+                      <td>
+                        <div class="user-chip">
+                          ${renderAvatar(m.profile, true)}
+                          <div>
+                            <div style="font-weight:600;">${escapeHtml(m.profile?.full_name || 'সদস্য')}</div>
+                            <div class="text-muted" style="font-size:0.76rem;">${escapeHtml(m.room_no || '')}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td class="center"><input type="number" step="0.5" min="0" max="20" class="meal-num-input" data-field="breakfast" value="${rec.breakfast}" ${dis} /></td>
+                      <td class="center"><input type="number" step="0.5" min="0" max="20" class="meal-num-input" data-field="lunch" value="${rec.lunch}" ${dis} /></td>
+                      <td class="center"><input type="number" step="0.5" min="0" max="20" class="meal-num-input" data-field="dinner" value="${rec.dinner}" ${dis} /></td>
+                      <td class="center"><input type="number" step="0.5" min="0" max="50" class="meal-num-input" data-field="guest_meal" value="${rec.guest_meal}" ${dis} /></td>
+                      <td class="center fw-700" data-row-total="${escapeHtml(m.user_id)}">${formatMeal(rowSum)}</td>
+                      <td><input type="text" class="form-input" data-field="note" placeholder="ঐচ্ছিক নোট" value="${escapeHtml(rec.note || '')}" style="padding:6px 8px;min-width:120px;" ${dis} /></td>
+                    </tr>
+                  `;
+                })
+                .join('')}
+            </tbody>
+          </table>
+        </div>
+
+        ${
+          isCurrentManager
+            ? `
+          <div style="margin-top:16px;display:flex;justify-content:flex-end;gap:10px;">
+            <button type="submit" class="btn btn-primary">💾 ${formatDateBn(selectedMealDate)}-এর মিল সেভ করুন</button>
+          </div>
+        `
+            : `<p class="text-muted" style="margin-top:12px;font-size:0.85rem;">🔒 শুধুমাত্র বর্তমান মাসের ম্যানেজার মিল আপডেট করতে পারবেন।</p>`
+        }
+      </form>
+    </div>
+  `;
+
+  const matrixViewHtml = `
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">📅 পুরো মাসের মিল শীট (${formatMonthBn(selectedMonth)})</h2>
+          <p class="card-subtitle">সব সদস্যের তারিখ অনুযায়ী মোট মিল এক নজরে।</p>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table" style="font-size:0.83rem;">
+          <thead>
+            <tr>
+              <th style="position:sticky;left:0;background:var(--surface-2);z-index:2;">তারিখ</th>
+              ${activeMembers.map((m) => `<th class="center">${escapeHtml((m.profile?.full_name || 'সদস্য').split(' ')[0])}</th>`).join('')}
+              <th class="center">দৈনিক মোট</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${days
+              .map((dt) => {
+                const dtTotal = dayTotals.get(dt) || 0;
+                return `
+                  <tr>
+                    <td style="position:sticky;left:0;background:var(--surface);font-weight:600;white-space:nowrap;">${formatDateBn(dt)}</td>
+                    ${activeMembers
+                      .map((m) => {
+                        const val = matrixMap.get(`${m.user_id}_${dt}`) || 0;
+                        return `<td class="center ${val === 0 ? 'text-muted' : 'fw-700'}">${val > 0 ? formatMeal(val) : '—'}</td>`;
+                      })
+                      .join('')}
+                    <td class="center fw-700" style="color:var(--primary);">${dtTotal > 0 ? formatMeal(dtTotal) : '—'}</td>
+                  </tr>
+                `;
+              })
+              .join('')}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td style="position:sticky;left:0;background:var(--surface-2);">মাসিক মোট</td>
+              ${activeMembers.map((m) => `<td class="center">${formatMeal(memberMonthTotals.get(m.user_id) || 0)}</td>`).join('')}
+              <td class="center" style="color:var(--primary);">${formatMeal(Array.from(dayTotals.values()).reduce((a, b) => a + b, 0))}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>
+  `;
+
+  return `
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:16px;">
+      <div class="tabs">
+        <button type="button" class="tab-btn ${mealTab === 'daily' ? 'active' : ''}" data-meal-tab="daily">দৈনিক এন্ট্রি</button>
+        <button type="button" class="tab-btn ${mealTab === 'matrix' ? 'active' : ''}" data-meal-tab="matrix">পুরো মাসের শীট</button>
+      </div>
+    </div>
+    ${mealTab === 'matrix' ? matrixViewHtml : dailyViewHtml}
+  `;
+}
+
+// ============================================================================
+// 6. VIEW: BAZAR & FOOD EXPENSES
+// ============================================================================
+export function renderBazarView(state) {
+  const { workspace, accounting, profile, selectedMonth } = state;
+  const isCurrentManager = workspace.currentManagerId === profile.id;
+
+  return `
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <span class="kpi-label">মোট বাজার খরচ <span>🛒</span></span>
+        <span class="kpi-value">${formatMoney(accounting.totalBazar)}</span>
+        <span class="kpi-sub">${formatMonthBn(selectedMonth)}</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">মোট বাজার সংখ্যা <span>🧾</span></span>
+        <span class="kpi-value">${workspace.bazar.length} বার</span>
+        <span class="kpi-sub">গড় প্রতি বাজার: ${formatMoney(workspace.bazar.length ? accounting.totalBazar / workspace.bazar.length : 0)}</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">বর্তমান মিল রেট <span>⚖️</span></span>
+        <span class="kpi-value" style="color:var(--primary);">${formatMoney(accounting.mealRate)}</span>
+        <span class="kpi-sub">মোট ${formatMeal(accounting.totalMeals)} মিল</span>
+      </div>
+    </div>
+
+    <div class="grid-2" style="grid-template-columns:2fr 1fr;">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">🛒 বাজার ও খাওয়া-দাওয়া খরচের তালিকা</h2>
+            <p class="card-subtitle">তারিখ অনুযায়ী প্রতিদিনের বাজার ও খরচের বিস্তারিত।</p>
+          </div>
+          ${
+            isCurrentManager
+              ? `<button type="button" class="btn btn-primary btn-sm" data-open-modal="bazar">+ নতুন বাজার যোগ করুন</button>`
+              : ''
+          }
+        </div>
+        ${
+          workspace.bazar.length
+            ? `
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>তারিখ</th>
+                  <th>বাজারকারী</th>
+                  <th>ক্যাটাগরি</th>
+                  <th>পণ্যের বিবরণ</th>
+                  <th class="num">টাকা</th>
+                  ${isCurrentManager ? '<th class="center">অ্যাকশন</th>' : ''}
+                </tr>
+              </thead>
+              <tbody>
+                ${workspace.bazar
+                  .map(
+                    (b) => `
+                  <tr>
+                    <td style="white-space:nowrap;">${formatDateBn(b.expense_date)}</td>
+                    <td style="font-weight:600;">${escapeHtml(b.shopper_name || 'সদস্য')}</td>
+                    <td><span class="badge badge-info">${escapeHtml(b.category)}</span></td>
+                    <td>${escapeHtml(b.items_description)}</td>
+                    <td class="num fw-700">${formatMoney(b.amount)}</td>
+                    ${
+                      isCurrentManager
+                        ? `<td class="center"><button type="button" class="btn btn-ghost btn-sm text-danger" data-delete-bazar="${escapeHtml(b.id)}" title="মুছুন">🗑️</button></td>`
+                        : ''
+                    }
+                  </tr>
+                `
+                  )
+                  .join('')}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td colspan="4">মোট বাজার খরচ</td>
+                  <td class="num">${formatMoney(accounting.totalBazar)}</td>
+                  ${isCurrentManager ? '<td></td>' : ''}
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        `
+            : `<div class="empty-state"><div class="empty-state-icon">🛒</div>এই মাসে কোনো বাজারের হিসাব যোগ করা হয়নি।</div>`
+        }
+      </div>
+
+      <!-- Bazar Duty Summary per Member -->
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">📋 কে কতবার বাজার করেছে</h2>
+            <p class="card-subtitle">বাজার ডিউটির স্বচ্ছ রেকর্ড</p>
+          </div>
+        </div>
+        <div class="stack" style="gap:10px;">
+          ${accounting.memberRows
+            .map(
+              (r) => `
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:9px 12px;border:1px solid var(--border);border-radius:10px;">
+              <div class="user-chip">
+                ${renderAvatar(r.member.profile, true)}
+                <div>
+                  <div style="font-weight:600;font-size:0.9rem;">${escapeHtml(r.name)}</div>
+                  <div class="text-muted" style="font-size:0.78rem;">মোট বাজার: ${formatMoney(r.bazarSpent)}</div>
+                </div>
+              </div>
+              <span class="badge badge-primary">${r.bazarTrips} বার</span>
+            </div>
+          `
+            )
+            .join('')}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// ============================================================================
+// 7. VIEW: DEPOSITS (JOMA)
+// ============================================================================
+export function renderDepositsView(state) {
+  const { workspace, accounting, profile } = state;
+  const isCurrentManager = workspace.currentManagerId === profile.id;
+  const memberMap = new Map(workspace.members.map((m) => [m.user_id, m]));
+
+  return `
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <span class="kpi-label">মোট মিল জমা <span>🍛</span></span>
+        <span class="kpi-value text-success">${formatMoney(accounting.totalMealDeposits)}</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">মোট ভাড়া ও বিল জমা <span>🏠</span></span>
+        <span class="kpi-value text-success">${formatMoney(accounting.totalFixedDeposits)}</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">সর্বমোট জমা <span>💵</span></span>
+        <span class="kpi-value">${formatMoney(accounting.totalDeposits)}</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">💵 সদস্যদের টাকা জমার ইতিহাস</h2>
+          <p class="card-subtitle">মিলের টাকা ও বাসা ভাড়া/বিলের টাকা আলাদাভাবে রেকর্ড করা আছে।</p>
+        </div>
+        ${
+          isCurrentManager
+            ? `<button type="button" class="btn btn-primary btn-sm" data-open-modal="deposit">+ টাকা জমা যোগ করুন</button>`
+            : ''
+        }
+      </div>
+
+      ${
+        workspace.deposits.length
+          ? `
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>তারিখ</th>
+                <th>সদস্য</th>
+                <th>জমার খাত</th>
+                <th>মাধ্যম</th>
+                <th>নোট</th>
+                <th class="num">পরিমাণ</th>
+                ${isCurrentManager ? '<th class="center">অ্যাকশন</th>' : ''}
+              </tr>
+            </thead>
+            <tbody>
+              ${workspace.deposits
+                .map((d) => {
+                  const mem = memberMap.get(d.user_id);
+                  const isMeal = d.deposit_type !== 'fixed';
+                  return `
+                    <tr>
+                      <td style="white-space:nowrap;">${formatDateBn(d.deposit_date)}</td>
+                      <td style="font-weight:600;">${escapeHtml(mem?.profile?.full_name || 'সদস্য')}</td>
+                      <td><span class="badge ${isMeal ? 'badge-primary' : 'badge-info'}">${isMeal ? 'মিল জমা' : 'ভাড়া ও বিল জমা'}</span></td>
+                      <td>${escapeHtml(d.payment_method)}</td>
+                      <td class="text-muted">${escapeHtml(d.note || '—')}</td>
+                      <td class="num fw-700 text-success">${formatMoney(d.amount)}</td>
+                      ${
+                        isCurrentManager
+                          ? `<td class="center"><button type="button" class="btn btn-ghost btn-sm text-danger" data-delete-deposit="${escapeHtml(d.id)}" title="মুছুন">🗑️</button></td>`
+                          : ''
+                      }
+                    </tr>
+                  `;
+                })
+                .join('')}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td colspan="5">সর্বমোট জমা</td>
+                <td class="num text-success">${formatMoney(accounting.totalDeposits)}</td>
+                ${isCurrentManager ? '<td></td>' : ''}
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      `
+          : `<div class="empty-state"><div class="empty-state-icon">💵</div>এই মাসে এখনো কোনো টাকা জমা এন্ট্রি হয়নি।</div>`
+      }
+    </div>
+  `;
+}
+
+// ============================================================================
+// 8. VIEW: FIXED / UTILITY BILLS (RENT, ELECTRICITY, GAS, WIFI, MAID, ETC.)
+// ============================================================================
+export function renderBillsView(state) {
+  const { workspace, accounting, profile } = state;
+  const isCurrentManager = workspace.currentManagerId === profile.id;
+  const memberMap = new Map(workspace.members.map((m) => [m.user_id, m]));
+
+  return `
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <span class="kpi-label">সবার সমান ভাগ বিল <span>⚡</span></span>
+        <span class="kpi-value">${formatMoney(accounting.totalFixedEqual)}</span>
+        <span class="kpi-sub">জনপ্রতি শেয়ার: ${formatMoney(accounting.equalSharePerActive)}</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">ব্যক্তিগত / সিট ভাড়া <span>🛏️</span></span>
+        <span class="kpi-value">${formatMoney(accounting.totalFixedIndividual)}</span>
+        <span class="kpi-sub">রুম/সিট অনুযায়ী আলাদা বিল</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">সর্বমোট ফিক্সড ও ইউটিলিটি <span>🏠</span></span>
+        <span class="kpi-value">${formatMoney(accounting.totalFixedAll)}</span>
+        <span class="kpi-sub">জমা হয়েছে: ${formatMoney(accounting.totalFixedDeposits)}</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">🏠 বাসা ভাড়া ও ইউটিলিটি খরচের তালিকা</h2>
+          <p class="card-subtitle">বাসা ভাড়া, বিদ্যুৎ, গ্যাস, পানি, ওয়াইফাই, বুয়া, ময়লা ও অন্যান্য মেস খরচ।</p>
+        </div>
+        ${
+          isCurrentManager
+            ? `
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-generate-seat-rents">🛏️ সবার সিট ভাড়া অটো যোগ করুন</button>
+            <button type="button" class="btn btn-primary btn-sm" data-open-modal="fixed">+ নতুন বিল যোগ করুন</button>
+          </div>
+        `
+            : ''
+        }
+      </div>
+
+      ${
+        workspace.fixedExpenses.length
+          ? `
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>তারিখ</th>
+                <th>ক্যাটাগরি</th>
+                <th>বিবরণ</th>
+                <th>ভাগের ধরন</th>
+                <th class="num">মোট টাকা</th>
+                ${isCurrentManager ? '<th class="center">অ্যাকশন</th>' : ''}
+              </tr>
+            </thead>
+            <tbody>
+              ${workspace.fixedExpenses
+                .map((f) => {
+                  const target = f.target_user_id ? memberMap.get(f.target_user_id) : null;
+                  return `
+                    <tr>
+                      <td style="white-space:nowrap;">${formatDateBn(f.expense_date)}</td>
+                      <td><span class="badge badge-info">${escapeHtml(f.category)}</span></td>
+                      <td>
+                        <div style="font-weight:600;">${escapeHtml(f.title)}</div>
+                        ${f.note ? `<div class="text-muted" style="font-size:0.8rem;">${escapeHtml(f.note)}</div>` : ''}
+                      </td>
+                      <td>
+                        ${
+                          f.split_type === 'individual'
+                            ? `<span class="badge badge-warning">ব্যক্তিগত: ${escapeHtml(target?.profile?.full_name || 'সদস্য')}</span>`
+                            : `<span class="badge badge-primary">সবার সমান ভাগ (${accounting.activeMemberCount} জন)</span>`
+                        }
+                      </td>
+                      <td class="num fw-700">${formatMoney(f.amount)}</td>
+                      ${
+                        isCurrentManager
+                          ? `<td class="center"><button type="button" class="btn btn-ghost btn-sm text-danger" data-delete-fixed="${escapeHtml(f.id)}" title="মুছুন">🗑️</button></td>`
+                          : ''
+                      }
+                    </tr>
+                  `;
+                })
+                .join('')}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td colspan="4">মোট ভাড়া ও ইউটিলিটি খরচ</td>
+                <td class="num">${formatMoney(accounting.totalFixedAll)}</td>
+                ${isCurrentManager ? '<td></td>' : ''}
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      `
+          : `<div class="empty-state"><div class="empty-state-icon">🏠</div>এই মাসে এখনো কোনো বাসা ভাড়া বা ইউটিলিটি বিল যুক্ত হয়নি।</div>`
+      }
+    </div>
+  `;
+}
+
+// ============================================================================
+// 9. VIEW: FINAL MONTHLY SUMMARY / BALANCE SHEET
+// ============================================================================
+export function renderSummaryView(state) {
+  const { workspace, accounting, selectedMonth } = state;
+  const mess = workspace.mess;
+  const memberMap = new Map(workspace.members.map((m) => [m.user_id, m]));
+  const mgr = memberMap.get(workspace.selectedMonthManagerId);
+
+  return `
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">📑 মাসিক চূড়ান্ত হিসাব শীট — ${formatMonthBn(selectedMonth)}</h2>
+          <p class="card-subtitle">
+            ${escapeHtml(mess.name)} • ম্যানেজার: <strong>${escapeHtml(mgr?.profile?.full_name || '—')}</strong> • মিল রেট: <strong>${formatMoney(accounting.mealRate)}</strong>
+          </p>
+        </div>
+        <div class="no-print" style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-export-csv">📥 Excel/CSV ডাউনলোড</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-print-sheet">🖨️ প্রিন্ট / PDF</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid" style="margin-bottom:16px;">
+        <div class="kpi-card">
+          <span class="kpi-label">মোট মিল</span>
+          <span class="kpi-value">${formatMeal(accounting.totalMeals)}</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">মোট বাজার</span>
+          <span class="kpi-value">${formatMoney(accounting.totalBazar)}</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">মিল রেট</span>
+          <span class="kpi-value" style="color:var(--primary);">${formatMoney(accounting.mealRate)}</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">মোট ভাড়া ও বিল</span>
+          <span class="kpi-value">${formatMoney(accounting.totalFixedAll)}</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">মোট জমা</span>
+          <span class="kpi-value text-success">${formatMoney(accounting.totalDeposits)}</span>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>সদস্য</th>
+              <th class="num">মোট মিল</th>
+              <th class="num">মিল খরচ</th>
+              <th class="num">মিল জমা</th>
+              <th class="num">মিল (+/-)</th>
+              <th class="num">ভাড়া ও বিল</th>
+              <th class="num">বিল জমা</th>
+              <th class="num">চূড়ান্ত ব্যালেন্স</th>
+              <th class="center">অবস্থা</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${accounting.memberRows
+              .map(
+                (r) => `
+              <tr>
+                <td>
+                  <div style="font-weight:700;">${escapeHtml(r.name)}</div>
+                  <div class="text-muted" style="font-size:0.76rem;">${escapeHtml(r.roomNo || '')}</div>
+                </td>
+                <td class="num fw-700">${formatMeal(r.mealsCount)}</td>
+                <td class="num">${formatMoney(r.mealCost)}</td>
+                <td class="num">${formatMoney(r.mealDeposit)}</td>
+                <td class="num ${r.mealBalance >= -0.01 ? 'text-success' : 'text-danger'}">${formatMoney(r.mealBalance, true)}</td>
+                <td class="num">${formatMoney(r.totalFixedShare)}</td>
+                <td class="num">${formatMoney(r.fixedDeposit)}</td>
+                <td class="num fw-700 ${r.netBalance >= -0.01 ? 'text-success' : 'text-danger'}">${formatMoney(r.netBalance, true)}</td>
+                <td class="center">
+                  ${
+                    Math.abs(r.netBalance) < 0.5
+                      ? `<span class="badge badge-muted">পরিশোধিত</span>`
+                      : r.netBalance > 0
+                        ? `<span class="badge badge-success">ফেরত পাবে</span>`
+                        : `<span class="badge badge-danger">বকেয়া দেবে</span>`
+                  }
+                </td>
+              </tr>
+            `
+              )
+              .join('')}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td>সর্বমোট (${accounting.memberRows.length} জন)</td>
+              <td class="num">${formatMeal(accounting.totalMeals)}</td>
+              <td class="num">${formatMoney(accounting.totalBazar)}</td>
+              <td class="num">${formatMoney(accounting.totalMealDeposits)}</td>
+              <td class="num">${formatMoney(accounting.mealCashInHand, true)}</td>
+              <td class="num">${formatMoney(accounting.totalFixedAll)}</td>
+              <td class="num">${formatMoney(accounting.totalFixedDeposits)}</td>
+              <td class="num">${formatMoney(accounting.totalCashInHand, true)}</td>
+              <td class="center">ক্যাশ ব্যালেন্স</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+// ============================================================================
+// 10. VIEW: MEMBERS & MESS INFO
+// ============================================================================
+export function renderMembersView(state) {
+  const { workspace, profile } = state;
+  const mess = workspace.mess;
+  const isCurrentManager = workspace.currentManagerId === profile.id;
+  const activeMembers = workspace.members.filter((m) => m.status === 'active');
+  const pendingMembers = workspace.members.filter((m) => m.status === 'pending');
+
+  return `
+    <div class="stack">
+      <!-- Mess Overview & Invite Code -->
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">🏠 ${escapeHtml(mess.name)}</h2>
+              <p class="card-subtitle">${escapeHtml(mess.address || 'ঠিকানা যুক্ত হয়নি')}</p>
+            </div>
+            ${
+              isCurrentManager
+                ? `<button type="button" class="btn btn-secondary btn-sm" data-open-modal="edit-mess">✏️ মেসের তথ্য এডিট</button>`
+                : ''
+            }
+          </div>
+          <div style="display:grid;gap:8px;font-size:0.92rem;">
+            <div><strong>যোগাযোগ:</strong> ${escapeHtml(mess.contact_phone || '—')}</div>
+            <div><strong>মোট সিট:</strong> ${mess.total_seats} টি • <strong>বর্তমান সদস্য:</strong> ${activeMembers.length} জন</div>
+            ${mess.description ? `<div class="text-muted">${escapeHtml(mess.description)}</div>` : ''}
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header" style="margin-bottom:10px;">
+            <div>
+              <h2 class="card-title">🔑 নতুন সদস্য যুক্ত করার ইনভাইট কোড</h2>
+              <p class="card-subtitle">এই কোডটি আপনার রুমমেটদের দিন, তারা Google লগইন করে মেসে যোগদানের অনুরোধ পাঠাতে পারবে।</p>
+            </div>
+          </div>
+          <div class="invite-box">
+            <span class="invite-code">${escapeHtml(mess.join_code)}</span>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-copy-invite" data-code="${escapeHtml(mess.join_code)}">📋 কোড কপি করুন</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pending Join Requests (Manager Only) -->
+      ${
+        isCurrentManager && pendingMembers.length
+          ? `
+        <div class="card" style="border-color:var(--warning);">
+          <div class="card-header">
+            <h2 class="card-title">⏳ যোগদানের পেন্ডিং অনুরোধ (${pendingMembers.length} জন)</h2>
+          </div>
+          <div class="stack" style="gap:10px;">
+            ${pendingMembers
+              .map(
+                (pm) => `
+              <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:12px;background:var(--surface-2);border-radius:10px;border:1px solid var(--border);">
+                <div class="user-chip">
+                  ${renderAvatar(pm.profile)}
+                  <div>
+                    <div style="font-weight:700;">${escapeHtml(pm.profile?.full_name || 'ব্যবহারকারী')}</div>
+                    <div class="text-muted" style="font-size:0.82rem;">
+                      ${escapeHtml(pm.profile?.email || '')} • ফোন: ${escapeHtml(pm.profile?.phone || '—')} • রুম: ${escapeHtml(pm.room_no || '—')}
+                    </div>
+                  </div>
+                </div>
+                <div style="display:flex;gap:8px;">
+                  <button type="button" class="btn btn-success btn-sm" data-review-member="${escapeHtml(pm.id)}" data-approve="true">✓ অ্যাপ্রুভ করুন</button>
+                  <button type="button" class="btn btn-danger btn-sm" data-review-member="${escapeHtml(pm.id)}" data-approve="false">✕ বাতিল</button>
+                </div>
+              </div>
+            `
+              )
+              .join('')}
+          </div>
+        </div>
+      `
+          : ''
+      }
+
+      <!-- Active Members Directory (Transparent to Everyone!) -->
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">👥 মেসের সকল সদস্যের তথ্য (${activeMembers.length} জন)</h2>
+            <p class="card-subtitle">মেসের সবাই সবার যোগাযোগ নম্বর, রুম, রক্তের গ্রুপ ও জরুরি নম্বর দেখতে পারবে।</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>সদস্য</th>
+                <th>রুম / সিট</th>
+                <th>মোবাইল</th>
+                <th>রক্তের গ্রুপ</th>
+                <th>জেলা</th>
+                <th>জরুরি যোগাযোগ</th>
+                <th class="num">সিট ভাড়া</th>
+                ${isCurrentManager ? '<th class="center">অ্যাকশন</th>' : ''}
+              </tr>
+            </thead>
+            <tbody>
+              ${activeMembers
+                .map((m) => {
+                  const isMgr = m.user_id === workspace.currentManagerId;
+                  return `
+                    <tr>
+                      <td>
+                        <div class="user-chip">
+                          ${renderAvatar(m.profile, true)}
+                          <div>
+                            <div style="font-weight:700;">
+                              ${escapeHtml(m.profile?.full_name || 'সদস্য')}
+                              ${isMgr ? `<span class="badge badge-primary" style="margin-left:4px;">👑 ম্যানেজার</span>` : ''}
+                            </div>
+                            <div class="text-muted" style="font-size:0.76rem;">${escapeHtml(m.profile?.email || '')}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td>${escapeHtml(m.room_no || '—')}</td>
+                      <td>${escapeHtml(m.profile?.phone || '—')}</td>
+                      <td>${m.profile?.blood_group ? `<span class="badge badge-danger">${escapeHtml(m.profile.blood_group)}</span>` : '—'}</td>
+                      <td>${escapeHtml(m.profile?.home_district || '—')}</td>
+                      <td>${escapeHtml(m.profile?.emergency_contact || '—')}</td>
+                      <td class="num fw-700">${formatMoney(m.seat_rent)}</td>
+                      ${
+                        isCurrentManager
+                          ? `<td class="center"><button type="button" class="btn btn-secondary btn-sm" data-edit-member="${escapeHtml(m.id)}">✏️ এডিট</button></td>`
+                          : ''
+                      }
+                    </tr>
+                  `;
+                })
+                .join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// ============================================================================
+// 11. VIEW: MONTHLY MANAGER ROTATION & PRE-ASSIGNMENT
+// ============================================================================
+export function renderManagersView(state) {
+  const { workspace, profile } = state;
+  const curMonth = getCurrentDhakaMonth();
+  const nextMonth = addMonths(curMonth, 1);
+  const next2Month = addMonths(curMonth, 2);
+  const isCurrentManager = workspace.currentManagerId === profile.id;
+
+  const activeMembers = workspace.members.filter((m) => m.status === 'active');
+  const memberMap = new Map(workspace.members.map((m) => [m.user_id, m]));
+
+  const currentMgr = memberMap.get(workspace.currentManagerId);
+  const nextMgrRow = workspace.monthlyManagers.find((m) => m.month_key === nextMonth);
+  const next2MgrRow = workspace.monthlyManagers.find((m) => m.month_key === next2Month);
+
+  const monthChoices = [
+    { value: nextMonth, label: `${formatMonthBn(nextMonth)} (পরবর্তী মাস — সুপারিশকৃত)` },
+    { value: next2Month, label: `${formatMonthBn(next2Month)} (তার পরের মাস)` },
+    { value: addMonths(curMonth, 3), label: formatMonthBn(addMonths(curMonth, 3)) },
+    { value: curMonth, label: `${formatMonthBn(curMonth)} (চলতি মাসে জরুরি হস্তান্তর)` },
+  ];
+
+  return `
+    <div class="stack">
+      <div class="alert alert-info">
+        <span style="font-size:1.25rem;">🔄</span>
+        <div>
+          <strong>স্বয়ংক্রিয় মাসিক ম্যানেজার রোটেশন সিস্টেম</strong><br />
+          বর্তমান মাসের ম্যানেজার আগে থেকেই পরবর্তী মাসের ম্যানেজার অ্যাসাইন করে রাখতে পারবেন। নতুন মাস শুরু হলেই নির্ধারিত ব্যক্তি <strong>স্বয়ংক্রিয়ভাবে ম্যানেজার হয়ে যাবেন</strong> এবং তিনি আবার তার পরবর্তী মাসের ম্যানেজার অ্যাসাইন করতে পারবেন!
+        </div>
+      </div>
+
+      <!-- 3-Month Live Timeline Cards -->
+      <div class="rotation-grid">
+        <div class="rotation-card current">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span class="badge badge-primary">চলতি মাস</span>
+            <strong>${formatMonthBn(curMonth)}</strong>
+          </div>
+          <div class="user-chip">
+            ${renderAvatar(currentMgr?.profile)}
+            <div>
+              <div style="font-weight:700;">👑 ${escapeHtml(currentMgr?.profile?.full_name || 'নির্ধারিত নয়')}</div>
+              <div class="text-muted" style="font-size:0.8rem;">বর্তমান সক্রিয় ম্যানেজার</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="rotation-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span class="badge ${nextMgrRow ? 'badge-success' : 'badge-warning'}">পরবর্তী মাস</span>
+            <strong>${formatMonthBn(nextMonth)}</strong>
+          </div>
+          ${
+            nextMgrRow
+              ? `
+            <div class="user-chip">
+              ${renderAvatar(memberMap.get(nextMgrRow.manager_user_id)?.profile || nextMgrRow.manager)}
+              <div>
+                <div style="font-weight:700;">🗓️ ${escapeHtml(nextMgrRow.manager?.full_name || memberMap.get(nextMgrRow.manager_user_id)?.profile?.full_name || 'সদস্য')}</div>
+                <div class="text-muted" style="font-size:0.8rem;">অ্যাসাইনড • ১ তারিখ থেকে স্বয়ংক্রিয় চালু</div>
+              </div>
+            </div>
+          `
+              : `<div class="text-muted" style="font-size:0.9rem;">এখনো নির্ধারণ করা হয়নি। নিচে থেকে পরবর্তী মাসের ম্যানেজার নির্বাচন করুন।</div>`
+          }
+        </div>
+
+        <div class="rotation-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span class="badge badge-muted">আসন্ন মাস</span>
+            <strong>${formatMonthBn(next2Month)}</strong>
+          </div>
+          ${
+            next2MgrRow
+              ? `
+            <div class="user-chip">
+              ${renderAvatar(memberMap.get(next2MgrRow.manager_user_id)?.profile || next2MgrRow.manager)}
+              <div>
+                <div style="font-weight:700;">🗓️ ${escapeHtml(next2MgrRow.manager?.full_name || memberMap.get(next2MgrRow.manager_user_id)?.profile?.full_name || 'সদস্য')}</div>
+                <div class="text-muted" style="font-size:0.8rem;">আগে থেকেই নির্ধারিত</div>
+              </div>
+            </div>
+          `
+              : `<div class="text-muted" style="font-size:0.9rem;">পরবর্তী ম্যানেজার দায়িত্ব নিয়ে এই মাসের ম্যানেজার নির্ধারণ করতে পারবেন।</div>`
+          }
+        </div>
+      </div>
+
+      <!-- Assign Form (Visible to Current Manager) -->
+      ${
+        isCurrentManager
+          ? `
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">👑 পরবর্তী মাসের ম্যানেজার অ্যাসাইন করুন</h2>
+              <p class="card-subtitle">ম্যানেজার নির্ধারণ করলে মেসের সবার কাছে সাথে সাথে গুরুত্বপূর্ণ নোটিফিকেশন চলে যাবে।</p>
+            </div>
+          </div>
+          <form id="form-assign-manager" class="form-grid">
+            <div class="form-group">
+              <label class="form-label" for="assign-month">কোন মাসের জন্য?</label>
+              <select class="form-select" id="assign-month" name="targetMonth" required>
+                ${monthChoices.map((c) => `<option value="${c.value}">${c.label}</option>`).join('')}
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="assign-member">ম্যানেজার নির্বাচন করুন</label>
+              <select class="form-select" id="assign-member" name="newManagerId" required>
+                ${activeMembers
+                  .map(
+                    (m) =>
+                      `<option value="${escapeHtml(m.user_id)}" ${nextMgrRow?.manager_user_id === m.user_id ? 'selected' : ''}>${escapeHtml(m.profile?.full_name || 'সদস্য')} (${escapeHtml(m.room_no || 'সদস্য')})</option>`
+                  )
+                  .join('')}
+              </select>
+            </div>
+            <div class="form-group full">
+              <label class="form-label" for="assign-note">মন্তব্য (ঐচ্ছিক)</label>
+              <input class="form-input" id="assign-note" name="note" placeholder="যেমন: সবার সম্মতিতে পরবর্তী মাসের ম্যানেজার নির্ধারিত" />
+            </div>
+            <div class="form-group full">
+              <button type="submit" class="btn btn-primary">✅ ম্যানেজার অ্যাসাইন করুন</button>
+            </div>
+          </form>
+        </div>
+      `
+          : ''
+      }
+
+      <!-- Full Manager Rotation History -->
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">📜 ম্যানেজার শিডিউল ও ইতিহাস</h2>
+        </div>
+        ${
+          workspace.monthlyManagers.length
+            ? `
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>মাস</th>
+                  <th>ম্যানেজার</th>
+                  <th>অবস্থা</th>
+                  <th>নির্ধারণ করেছেন</th>
+                  <th>মন্তব্য</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${workspace.monthlyManagers
+                  .map((row) => {
+                    const mgrName =
+                      row.manager?.full_name ||
+                      memberMap.get(row.manager_user_id)?.profile?.full_name ||
+                      'সদস্য';
+                    const assignerName =
+                      row.assigner?.full_name ||
+                      memberMap.get(row.assigned_by)?.profile?.full_name ||
+                      'সিস্টেম';
+                    let statusBadge = `<span class="badge badge-muted">সম্পন্ন</span>`;
+                    if (row.month_key === curMonth) statusBadge = `<span class="badge badge-primary">চলমান সক্রিয়</span>`;
+                    else if (row.month_key > curMonth) statusBadge = `<span class="badge badge-success">আসন্ন নির্ধারিত</span>`;
+                    return `
+                      <tr>
+                        <td class="fw-700">${formatMonthBn(row.month_key)}</td>
+                        <td class="fw-700">${escapeHtml(mgrName)}</td>
+                        <td>${statusBadge}</td>
+                        <td class="text-muted">${escapeHtml(assignerName)}</td>
+                        <td class="text-muted">${escapeHtml(row.note || '—')}</td>
+                      </tr>
+                    `;
+                  })
+                  .join('')}
+              </tbody>
+            </table>
+          </div>
+        `
+            : `<div class="empty-state">এখনো কোনো ম্যানেজার ইতিহাস নেই।</div>`
+        }
+      </div>
+    </div>
+  `;
+}
+
+// ============================================================================
+// 12. VIEW: IMPORTANT NOTIFICATIONS & NOTICE BOARD
+// ============================================================================
+export function renderNoticesView(state) {
+  const { workspace, profile } = state;
+  const isCurrentManager = workspace.currentManagerId === profile.id;
+  const unreadIds = workspace.notifications.filter((n) => !n.isRead).map((n) => n.id);
+
+  return `
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">🔔 গুরুত্বপূর্ণ নোটিফিকেশন ও নোটিশ বোর্ড</h2>
+          <p class="card-subtitle">মেসের সব জরুরি ঘোষণা, বিল পরিশোধের তারিখ ও ম্যানেজার পরিবর্তনের তথ্য এখানে থাকবে।</p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          ${
+            unreadIds.length
+              ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-mark-all-read">✓ সব পড়া হিসেবে চিহ্নিত করুন (${unreadIds.length})</button>`
+              : ''
+          }
+          ${
+            isCurrentManager
+              ? `<button type="button" class="btn btn-primary btn-sm" data-open-modal="notice">+ নতুন নোটিশ পোস্ট করুন</button>`
+              : ''
+          }
+        </div>
+      </div>
+
+      ${
+        workspace.notifications.length
+          ? `
+        <div class="stack" style="gap:12px;">
+          ${workspace.notifications
+            .map((n) => {
+              const p = getPriorityMeta(n.priority);
+              return `
+                <article style="border:1px solid ${n.priority === 'urgent' ? 'var(--danger)' : n.isRead ? 'var(--border)' : 'var(--primary)'};border-radius:12px;padding:15px 16px;background:${n.isRead ? 'var(--surface)' : 'var(--surface-2)'};">
+                  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                      <span style="font-size:1.1rem;">${p.icon}</span>
+                      <strong style="font-size:1.02rem;">${escapeHtml(n.title)}</strong>
+                      <span class="badge ${p.cls}">${p.label}</span>
+                      ${n.is_pinned ? `<span class="badge badge-primary">📌 পিন করা</span>` : ''}
+                      ${!n.isRead ? `<span class="badge badge-danger">নতুন</span>` : ''}
+                    </div>
+                    ${
+                      isCurrentManager
+                        ? `<button type="button" class="btn btn-ghost btn-sm text-danger" data-delete-notice="${escapeHtml(n.id)}" title="মুছুন">🗑️</button>`
+                        : ''
+                    }
+                  </div>
+                  <p style="margin:8px 0 10px;white-space:pre-line;">${escapeHtml(n.message)}</p>
+                  <div class="text-muted" style="font-size:0.8rem;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+                    <span>পোস্ট করেছেন: ${escapeHtml(n.author?.full_name || (n.is_system ? 'সিস্টেম' : 'ম্যানেজার'))}</span>
+                    <span>${formatDateTimeBn(n.created_at)}</span>
+                  </div>
+                </article>
+              `;
+            })
+            .join('')}
+        </div>
+      `
+          : `<div class="empty-state"><div class="empty-state-icon">🔔</div>এখনো কোনো নোটিফিকেশন নেই।</div>`
+      }
+    </div>
+  `;
+}
+
+// ============================================================================
+// 13. VIEW: SUPER ADMIN APPROVAL PANEL
+// ============================================================================
+export function renderAdminView(state) {
+  const list = state.adminMesses || [];
+  const pending = list.filter((m) => m.status === 'pending');
+  const others = list.filter((m) => m.status !== 'pending');
+
+  return `
+    <div class="stack">
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <span class="kpi-label">অ্যাপ্রুভালের অপেক্ষায় <span>⏳</span></span>
+          <span class="kpi-value text-warning">${pending.length} টি</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">সক্রিয় মেস <span>✅</span></span>
+          <span class="kpi-value text-success">${list.filter((m) => m.status === 'active').length} টি</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">মোট নিবন্ধিত মেস <span>🏠</span></span>
+          <span class="kpi-value">${list.length} টি</span>
+        </div>
+      </div>
+
+      <!-- Pending Approvals -->
+      <div class="card" style="border-color:var(--warning);">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">⏳ নতুন মেস অ্যাপ্রুভাল অনুরোধ (${pending.length})</h2>
+            <p class="card-subtitle">অ্যাপ্রুভ করলে মেসটি সাথে সাথে অ্যাক্টিভ হবে এবং আবেদনকারী প্রথম ম্যানেজার হিসেবে দায়িত্ব পাবেন।</p>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-reload-admin">🔄 রিফ্রেশ</button>
+        </div>
+        ${
+          pending.length
+            ? `
+          <div class="stack" style="gap:12px;">
+            ${pending
+              .map(
+                (m) => `
+              <div style="border:1px solid var(--border);border-radius:12px;padding:15px;background:var(--surface-2);display:flex;flex-wrap:wrap;justify-content:space-between;gap:14px;">
+                <div style="flex:1;min-width:240px;">
+                  <div style="font-weight:700;font-size:1.05rem;">🏠 ${escapeHtml(m.name)}</div>
+                  <div class="text-muted" style="font-size:0.86rem;margin-top:3px;">
+                    📍 ${escapeHtml(m.address || '—')} • 📞 ${escapeHtml(m.contact_phone || '—')} • 🛏️ সিট: ${m.total_seats}
+                  </div>
+                  <div class="text-muted" style="font-size:0.84rem;margin-top:4px;">
+                    আবেদনকারী: <strong>${escapeHtml(m.creator?.full_name || 'ব্যবহারকারী')}</strong> (${escapeHtml(m.creator?.email || '')}) • ${formatDateTimeBn(m.created_at)}
+                  </div>
+                  ${m.description ? `<div style="margin-top:6px;font-size:0.88rem;">${escapeHtml(m.description)}</div>` : ''}
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-success btn-sm" data-admin-review="${escapeHtml(m.id)}" data-decision="active">✅ অ্যাপ্রুভ করুন</button>
+                  <button type="button" class="btn btn-danger btn-sm" data-admin-review="${escapeHtml(m.id)}" data-decision="rejected">✕ বাতিল করুন</button>
+                </div>
+              </div>
+            `
+              )
+              .join('')}
+          </div>
+        `
+            : `<div class="empty-state" style="padding:24px;">কোনো পেন্ডিং মেস অনুরোধ নেই 🎉</div>`
+        }
+      </div>
+
+      <!-- All Other Messes -->
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">🏠 সকল মেস তালিকা (${others.length})</h2>
+        </div>
+        ${
+          others.length
+            ? `
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>মেসের নাম</th>
+                  <th>আবেদনকারী</th>
+                  <th>কোড</th>
+                  <th class="center">সদস্য</th>
+                  <th class="center">স্ট্যাটাস</th>
+                  <th class="center">অ্যাকশন</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${others
+                  .map((m) => {
+                    const st = getStatusBadge(m.status);
+                    return `
+                      <tr>
+                        <td>
+                          <div style="font-weight:700;">${escapeHtml(m.name)}</div>
+                          <div class="text-muted" style="font-size:0.78rem;">${escapeHtml(m.address || '')}</div>
+                        </td>
+                        <td>
+                          <div>${escapeHtml(m.creator?.full_name || '—')}</div>
+                          <div class="text-muted" style="font-size:0.78rem;">${escapeHtml(m.creator?.email || '')}</div>
+                        </td>
+                        <td><code>${escapeHtml(m.join_code)}</code></td>
+                        <td class="center fw-700">${m.memberCount}</td>
+                        <td class="center"><span class="badge ${st.cls}">${st.label}</span></td>
+                        <td class="center">
+                          ${
+                            m.status === 'active'
+                              ? `<button type="button" class="btn btn-secondary btn-sm text-danger" data-admin-review="${escapeHtml(m.id)}" data-decision="suspended">স্থগিত করুন</button>`
+                              : `<button type="button" class="btn btn-success btn-sm" data-admin-review="${escapeHtml(m.id)}" data-decision="active">অ্যাক্টিভ করুন</button>`
+                          }
+                        </td>
+                      </tr>
+                    `;
+                  })
+                  .join('')}
+              </tbody>
+            </table>
+          </div>
+        `
+            : `<div class="empty-state">এখনো কোনো অ্যাক্টিভ বা রিভিউ করা মেস নেই।</div>`
+        }
+      </div>
+    </div>
+  `;
+}
