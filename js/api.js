@@ -263,8 +263,20 @@ function saveDemoDb(db) {
 }
 
 function getDemoCurrentUser(db) {
+  if (demoRole === 'admin') {
+    return {
+      id: 'demo-super-admin',
+      email: 'admin@messmanager.app',
+      full_name: 'সুপার অ্যাডমিন',
+      avatar_url: '',
+      phone: '01700-000000',
+      blood_group: '',
+      home_district: 'ঢাকা',
+      emergency_contact: '',
+    };
+  }
   if (demoRole === 'member') return db.profiles[1]; // তানভীর আহমেদ
-  return db.profiles[0]; // রফিকুল ইসলাম (manager & admin in admin role)
+  return db.profiles[0]; // রফিকুল ইসলাম (manager)
 }
 
 function makeId(prefix) {
@@ -663,8 +675,8 @@ export async function fetchMessWorkspaceData(messId, monthKey, userId) {
       .sort((a, b) => Number(b.is_pinned) - Number(a.is_pinned) || b.created_at.localeCompare(a.created_at));
 
     const curMonth = getCurrentDhakaMonth();
-    const currentManagerId = resolveEffectiveManagerId(monthlyManagers, mess, curMonth);
-    const selectedMonthManagerId = resolveEffectiveManagerId(monthlyManagers, mess, monthKey);
+    const currentManagerId = resolveEffectiveManagerId(monthlyManagers, mess, curMonth, members);
+    const selectedMonthManagerId = resolveEffectiveManagerId(monthlyManagers, mess, monthKey, members);
 
     return {
       mess,
@@ -714,14 +726,15 @@ export async function fetchMessWorkspaceData(messId, monthKey, userId) {
 
   const curMonth = getCurrentDhakaMonth();
   const monthlyManagers = managersRes.data || [];
+  const members = membersRes.data || [];
   const mess = messRes.data;
 
   return {
     mess,
-    members: membersRes.data || [],
+    members,
     monthlyManagers,
-    currentManagerId: resolveEffectiveManagerId(monthlyManagers, mess, curMonth),
-    selectedMonthManagerId: resolveEffectiveManagerId(monthlyManagers, mess, monthKey),
+    currentManagerId: resolveEffectiveManagerId(monthlyManagers, mess, curMonth, members),
+    selectedMonthManagerId: resolveEffectiveManagerId(monthlyManagers, mess, monthKey, members),
     meals: mealsRes.data || [],
     bazar: bazarRes.data || [],
     deposits: depositsRes.data || [],

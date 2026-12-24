@@ -24,6 +24,13 @@ function renderAvatar(profile, small = false) {
   return `<span class="${cls}">${escapeHtml(getInitials(name))}</span>`;
 }
 
+function canManageMess(state) {
+  const mess = state.workspace?.mess;
+  if (!mess) return false;
+  if (state.isSuperAdmin) return true;
+  return mess.status === 'active' && state.workspace.currentManagerId === state.profile?.id;
+}
+
 // ============================================================================
 // 1. AUTH / LOGIN SCREEN
 // ============================================================================
@@ -399,8 +406,9 @@ export function renderAppShell(state, contentHtml) {
 
   const mess = workspace?.mess;
   const isCurrentManager = Boolean(
-    mess && mess.status === 'active' && workspace.currentManagerId === profile.id
+    !isSuperAdmin && mess && mess.status === 'active' && workspace.currentManagerId === profile.id
   );
+  const canManage = canManageMess(state);
   const unreadCount = (workspace?.notifications || []).filter((n) => !n.isRead).length;
   const pendingMembersCount = (workspace?.members || []).filter((m) => m.status === 'pending').length;
 
@@ -425,7 +433,7 @@ export function renderAppShell(state, contentHtml) {
     let badge = '';
     if (item.id === 'notices' && unreadCount > 0) {
       badge = `<span class="nav-badge">${unreadCount}</span>`;
-    } else if (item.id === 'members' && isCurrentManager && pendingMembersCount > 0) {
+    } else if (item.id === 'members' && canManage && pendingMembersCount > 0) {
       badge = `<span class="nav-badge">${pendingMembersCount}</span>`;
     }
     return `
@@ -458,21 +466,27 @@ export function renderAppShell(state, contentHtml) {
       <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
       <aside class="sidebar" id="sidebar">
         <div class="sidebar-brand">
-          <div class="brand-logo">মে</div>
+          <div class="brand-logo">${isSuperAdmin ? '🛡️' : 'মে'}</div>
           <div class="brand-text">
             <strong>${escapeHtml(mess?.name || CONFIG.APP_NAME)}</strong>
-            <span>${isCurrentManager ? '👑 বর্তমান ম্যানেজার' : isSuperAdmin && !mess ? '🛡️ সুপার অ্যাডমিন' : '👤 মেস সদস্য'}</span>
+            <span>${isSuperAdmin ? (mess ? '🛡️ সুপার অ্যাডমিন (তদারকি)' : '🛡️ সুপার অ্যাডমিন') : isCurrentManager ? '👑 বর্তমান ম্যানেজার' : '👤 মেস সদস্য'}</span>
           </div>
         </div>
 
         <nav class="sidebar-nav" aria-label="প্রধান মেনু">
-          ${mess ? navHtml : ''}
           ${adminNavHtml}
+          ${mess ? navHtml : ''}
           <div class="nav-section-label">অ্যাকাউন্ট</div>
-          <button type="button" class="nav-item" id="btn-open-onboarding">
-            <span>➕</span>
-            <span>নতুন মেস / যোগ দিন</span>
-          </button>
+          ${
+            !isSuperAdmin
+              ? `
+            <button type="button" class="nav-item" id="btn-open-onboarding">
+              <span>➕</span>
+              <span>নতুন মেস / যোগ দিন</span>
+            </button>
+          `
+              : ''
+          }
           <button type="button" class="nav-item" id="btn-edit-profile">
             <span>⚙️</span>
             <span>আমার প্রোফাইল</span>
@@ -541,6 +555,22 @@ export function renderAppShell(state, contentHtml) {
         </header>
 
         <main class="main-content">
+          ${
+            isSuperAdmin && mess && activeView !== 'admin'
+              ? `
+            <div class="alert alert-info no-print" style="margin-bottom:16px;align-items:center;justify-content:space-between;flex-wrap:wrap;">
+              <div style="display:flex;align-items:center;gap:10px;">
+                <span style="font-size:1.2rem;">🛡️</span>
+                <div>
+                  <strong>সুপার অ্যাডমিন তদারকি ও সাপোর্ট মোড — ${escapeHtml(mess.name)}</strong><br />
+                  <span style="font-size:0.84rem;">আপনি এই মেসের সদস্য বা ম্যানেজার নন এবং কোনো সিট দখল করেননি — তবে সব হিসাব তদারকি ও যেকোনো সমস্যা সমাধান করতে পারবেন।</span>
+                </div>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" data-nav="admin">← সব মেসের তালিকায় ফিরুন</button>
+            </div>
+          `
+              : ''
+          }
           ${contentHtml}
         </main>
       </div>
@@ -566,10 +596,10 @@ export function renderAppShell(state, contentHtml) {
 // 4. VIEW: DASHBOARD
 // ============================================================================
 export function renderDashboardView(state) {
-  const { workspace, accounting, profile, selectedMonth } = state;
+  const { workspace, accounting, profile, selectedMonth, isSuperAdmin } = state;
   const curMonth = getCurrentDhakaMonth();
   const nextMonth = addMonths(curMonth, 1);
-  const isCurrentManager = workspace.currentManagerId === profile.id;
+  const canManage = canManageMess(state);
 
   const memberMap = new Map(workspace.members.map((m) => [m.user_id, m]));
   const currentManagerMember = memberMap.get(workspace.currentManagerId);
@@ -634,12 +664,12 @@ export function renderDashboardView(state) {
 
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         ${
-          isCurrentManager
+          canManage
             ? `
           <button type="button" class="btn btn-primary btn-sm" data-nav="meals">+ আজকের মিল</button>
           <button type="button" class="btn btn-secondary btn-sm" data-open-modal="bazar">+ বাজার খরচ</button>
           <button type="button" class="btn btn-secondary btn-sm" data-open-modal="deposit">+ টাকা জমা</button>
-          <button type="button" class="btn btn-secondary btn-sm" data-nav="managers">👑 পরবর্তী ম্যানেজার</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-nav="managers">👑 ম্যানেজার পরিচালনা</button>
         `
             : `<button type="button" class="btn btn-secondary btn-sm" data-nav="summary">📑 পুরো হিসাব দেখুন</button>`
         }
@@ -681,47 +711,80 @@ export function renderDashboardView(state) {
     </div>
 
     <div class="grid-2">
-      <!-- My Personal Accounting Card -->
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h2 class="card-title">👤 আমার ব্যক্তিগত হিসাব (${formatMonthBn(selectedMonth)})</h2>
-            <p class="card-subtitle">${escapeHtml(profile.full_name)} • ${escapeHtml(myRow?.roomNo || 'সদস্য')}</p>
+      <!-- My Personal Accounting Card (or Admin Supervision Summary) -->
+      ${
+        isSuperAdmin
+          ? `
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">🛡️ মেস তদারকি সারাংশ</h2>
+              <p class="card-subtitle">${escapeHtml(workspace.mess.name)} • ${escapeHtml(workspace.mess.address || '—')}</p>
+            </div>
+            <span class="badge ${getStatusBadge(workspace.mess.status).cls}">${getStatusBadge(workspace.mess.status).label}</span>
           </div>
-          ${
-            myRow
-              ? `<span class="badge ${myRow.netBalance >= -0.01 ? 'badge-success' : 'badge-danger'}" style="font-size:0.86rem;padding:5px 12px;">
-                  ${myRow.netBalance >= -0.01 ? 'ফেরত পাবেন' : 'বকেয়া আছে'}: ${formatMoney(Math.abs(myRow.netBalance))}
-                </span>`
-              : ''
-          }
-        </div>
-        ${
-          myRow
-            ? `
           <div class="table-wrap">
             <table class="data-table" style="min-width:100%;">
               <tbody>
-                <tr><td>আমার মোট মিল</td><td class="num fw-700">${formatMeal(myRow.mealsCount)} টি</td></tr>
-                <tr><td>মিল খরচ (${formatMeal(myRow.mealsCount)} × ${formatMoney(accounting.mealRate)})</td><td class="num">${formatMoney(myRow.mealCost)}</td></tr>
-                <tr><td>আমার মিল জমা</td><td class="num text-success">${formatMoney(myRow.mealDeposit)}</td></tr>
-                <tr><td>মিল ব্যালেন্স (+/-)</td><td class="num fw-700 ${myRow.mealBalance >= -0.01 ? 'text-success' : 'text-danger'}">${formatMoney(myRow.mealBalance, true)}</td></tr>
-                <tr><td>ভাড়া ও ইউটিলিটি শেয়ার</td><td class="num">${formatMoney(myRow.totalFixedShare)}</td></tr>
-                <tr><td>বিল/ভাড়া জমা</td><td class="num text-success">${formatMoney(myRow.fixedDeposit)}</td></tr>
-                <tr><td>বিল ব্যালেন্স (+/-)</td><td class="num fw-700 ${myRow.fixedBalance >= -0.01 ? 'text-success' : 'text-danger'}">${formatMoney(myRow.fixedBalance, true)}</td></tr>
+                <tr><td>মোট সিট / সক্রিয় সদস্য</td><td class="num fw-700">${accounting.activeMemberCount} / ${workspace.mess.total_seats} জন</td></tr>
+                <tr><td>খালি সিট</td><td class="num fw-700 text-success">${Math.max(workspace.mess.total_seats - accounting.activeMemberCount, 0)} টি</td></tr>
+                <tr><td>যোগাযোগের নম্বর</td><td class="num">${escapeHtml(workspace.mess.contact_phone || '—')}</td></tr>
+                <tr><td>ইনভাইট কোড</td><td class="num"><code>${escapeHtml(workspace.mess.join_code)}</code></td></tr>
+                <tr><td>বর্তমান ম্যানেজার</td><td class="num fw-700">${escapeHtml(currentManagerMember?.profile?.full_name || 'নির্ধারিত নয়')}</td></tr>
+                <tr><td>পেন্ডিং যোগদান অনুরোধ</td><td class="num">${workspace.members.filter((m) => m.status === 'pending').length} জন</td></tr>
               </tbody>
-              <tfoot>
-                <tr>
-                  <td>সর্বমোট চূড়ান্ত ব্যালেন্স</td>
-                  <td class="num ${myRow.netBalance >= -0.01 ? 'text-success' : 'text-danger'}">${formatMoney(myRow.netBalance, true)}</td>
-                </tr>
-              </tfoot>
             </table>
           </div>
-        `
-            : `<p class="text-muted">এই মাসে আপনার কোনো হিসাব এখনো যুক্ত হয়নি।</p>`
-        }
-      </div>
+          <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-secondary btn-sm" data-nav="members">👥 সদস্য ও সিট ঠিক করুন</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-nav="managers">👑 ম্যানেজার পরিবর্তন/ঠিক করুন</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-nav="summary">📑 চূড়ান্ত হিসাব দেখুন</button>
+          </div>
+        </div>
+      `
+          : `
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">👤 আমার ব্যক্তিগত হিসাব (${formatMonthBn(selectedMonth)})</h2>
+              <p class="card-subtitle">${escapeHtml(profile.full_name)} • ${escapeHtml(myRow?.roomNo || 'সদস্য')}</p>
+            </div>
+            ${
+              myRow
+                ? `<span class="badge ${myRow.netBalance >= -0.01 ? 'badge-success' : 'badge-danger'}" style="font-size:0.86rem;padding:5px 12px;">
+                    ${myRow.netBalance >= -0.01 ? 'ফেরত পাবেন' : 'বকেয়া আছে'}: ${formatMoney(Math.abs(myRow.netBalance))}
+                  </span>`
+                : ''
+            }
+          </div>
+          ${
+            myRow
+              ? `
+            <div class="table-wrap">
+              <table class="data-table" style="min-width:100%;">
+                <tbody>
+                  <tr><td>আমার মোট মিল</td><td class="num fw-700">${formatMeal(myRow.mealsCount)} টি</td></tr>
+                  <tr><td>মিল খরচ (${formatMeal(myRow.mealsCount)} × ${formatMoney(accounting.mealRate)})</td><td class="num">${formatMoney(myRow.mealCost)}</td></tr>
+                  <tr><td>আমার মিল জমা</td><td class="num text-success">${formatMoney(myRow.mealDeposit)}</td></tr>
+                  <tr><td>মিল ব্যালেন্স (+/-)</td><td class="num fw-700 ${myRow.mealBalance >= -0.01 ? 'text-success' : 'text-danger'}">${formatMoney(myRow.mealBalance, true)}</td></tr>
+                  <tr><td>ভাড়া ও ইউটিলিটি শেয়ার</td><td class="num">${formatMoney(myRow.totalFixedShare)}</td></tr>
+                  <tr><td>বিল/ভাড়া জমা</td><td class="num text-success">${formatMoney(myRow.fixedDeposit)}</td></tr>
+                  <tr><td>বিল ব্যালেন্স (+/-)</td><td class="num fw-700 ${myRow.fixedBalance >= -0.01 ? 'text-success' : 'text-danger'}">${formatMoney(myRow.fixedBalance, true)}</td></tr>
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td>সর্বমোট চূড়ান্ত ব্যালেন্স</td>
+                    <td class="num ${myRow.netBalance >= -0.01 ? 'text-success' : 'text-danger'}">${formatMoney(myRow.netBalance, true)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          `
+              : `<p class="text-muted">এই মাসে আপনার কোনো হিসাব এখনো যুক্ত হয়নি।</p>`
+          }
+        </div>
+      `
+      }
 
       <!-- Recent Bazar & Fixed Breakdown -->
       <div class="stack">
@@ -787,8 +850,8 @@ export function renderDashboardView(state) {
 // 5. VIEW: DAILY MEALS & MONTHLY MATRIX
 // ============================================================================
 export function renderMealsView(state) {
-  const { workspace, selectedMonth, selectedMealDate, mealTab, profile } = state;
-  const isCurrentManager = workspace.currentManagerId === profile.id;
+  const { workspace, selectedMonth, selectedMealDate, mealTab } = state;
+  const isCurrentManager = canManageMess(state);
   const activeMembers = workspace.members.filter((m) => m.status === 'active');
 
   // Map existing meals for selectedMealDate
@@ -959,8 +1022,8 @@ export function renderMealsView(state) {
 // 6. VIEW: BAZAR & FOOD EXPENSES
 // ============================================================================
 export function renderBazarView(state) {
-  const { workspace, accounting, profile, selectedMonth } = state;
-  const isCurrentManager = workspace.currentManagerId === profile.id;
+  const { workspace, accounting, selectedMonth } = state;
+  const isCurrentManager = canManageMess(state);
 
   return `
     <div class="kpi-grid">
@@ -1078,8 +1141,8 @@ export function renderBazarView(state) {
 // 7. VIEW: DEPOSITS (JOMA)
 // ============================================================================
 export function renderDepositsView(state) {
-  const { workspace, accounting, profile } = state;
-  const isCurrentManager = workspace.currentManagerId === profile.id;
+  const { workspace, accounting } = state;
+  const isCurrentManager = canManageMess(state);
   const memberMap = new Map(workspace.members.map((m) => [m.user_id, m]));
 
   return `
@@ -1170,8 +1233,8 @@ export function renderDepositsView(state) {
 // 8. VIEW: FIXED / UTILITY BILLS (RENT, ELECTRICITY, GAS, WIFI, MAID, ETC.)
 // ============================================================================
 export function renderBillsView(state) {
-  const { workspace, accounting, profile } = state;
-  const isCurrentManager = workspace.currentManagerId === profile.id;
+  const { workspace, accounting } = state;
+  const isCurrentManager = canManageMess(state);
   const memberMap = new Map(workspace.members.map((m) => [m.user_id, m]));
 
   return `
@@ -1387,9 +1450,9 @@ export function renderSummaryView(state) {
 // 10. VIEW: MEMBERS & MESS INFO
 // ============================================================================
 export function renderMembersView(state) {
-  const { workspace, profile } = state;
+  const { workspace } = state;
   const mess = workspace.mess;
-  const isCurrentManager = workspace.currentManagerId === profile.id;
+  const isCurrentManager = canManageMess(state);
   const activeMembers = workspace.members.filter((m) => m.status === 'active');
   const pendingMembers = workspace.members.filter((m) => m.status === 'pending');
   const leftMembers = workspace.members.filter((m) => m.status === 'left');
@@ -1593,11 +1656,11 @@ export function renderMembersView(state) {
 // 11. VIEW: MONTHLY MANAGER ROTATION & PRE-ASSIGNMENT
 // ============================================================================
 export function renderManagersView(state) {
-  const { workspace, profile } = state;
+  const { workspace, isSuperAdmin } = state;
   const curMonth = getCurrentDhakaMonth();
   const nextMonth = addMonths(curMonth, 1);
   const next2Month = addMonths(curMonth, 2);
-  const isCurrentManager = workspace.currentManagerId === profile.id;
+  const isCurrentManager = canManageMess(state);
 
   const activeMembers = workspace.members.filter((m) => m.status === 'active');
   const memberMap = new Map(workspace.members.map((m) => [m.user_id, m]));
@@ -1687,8 +1750,8 @@ export function renderManagersView(state) {
         <div class="card">
           <div class="card-header">
             <div>
-              <h2 class="card-title">👑 পরবর্তী মাসের ম্যানেজার অ্যাসাইন করুন</h2>
-              <p class="card-subtitle">ম্যানেজার নির্ধারণ করলে মেসের সবার কাছে সাথে সাথে গুরুত্বপূর্ণ নোটিফিকেশন চলে যাবে।</p>
+              <h2 class="card-title">${isSuperAdmin ? '🛡️ অ্যাডমিন সাপোর্ট: মেসের ম্যানেজার নির্ধারণ/সংশোধন করুন' : '👑 পরবর্তী মাসের ম্যানেজার অ্যাসাইন করুন'}</h2>
+              <p class="card-subtitle">${isSuperAdmin ? 'সুপার অ্যাডমিন নিজে ম্যানেজার হবেন না — মেসের সক্রিয় গুগল সদস্যদের মধ্য থেকে ম্যানেজার নির্ধারণ করে দিন।' : 'ম্যানেজার নির্ধারণ করলে মেসের সবার কাছে সাথে সাথে গুরুত্বপূর্ণ নোটিফিকেশন চলে যাবে।'}</p>
             </div>
           </div>
           <form id="form-assign-manager" class="form-grid">
@@ -1782,8 +1845,8 @@ export function renderManagersView(state) {
 // 12. VIEW: IMPORTANT NOTIFICATIONS & NOTICE BOARD
 // ============================================================================
 export function renderNoticesView(state) {
-  const { workspace, profile } = state;
-  const isCurrentManager = workspace.currentManagerId === profile.id;
+  const { workspace } = state;
+  const isCurrentManager = canManageMess(state);
   const unreadIds = workspace.notifications.filter((n) => !n.isRead).map((n) => n.id);
 
   return `
@@ -1928,9 +1991,9 @@ export function renderAdminView(state) {
                   <th>মেসের নাম</th>
                   <th>আবেদনকারী</th>
                   <th>কোড</th>
-                  <th class="center">সদস্য</th>
+                  <th class="center">সদস্য / সিট</th>
                   <th class="center">স্ট্যাটাস</th>
-                  <th class="center">অ্যাকশন</th>
+                  <th class="center">তদারকি ও অ্যাকশন</th>
                 </tr>
               </thead>
               <tbody>
@@ -1948,14 +2011,17 @@ export function renderAdminView(state) {
                           <div class="text-muted" style="font-size:0.78rem;">${escapeHtml(m.creator?.email || '')}</div>
                         </td>
                         <td><code>${escapeHtml(m.join_code)}</code></td>
-                        <td class="center fw-700">${m.memberCount}</td>
+                        <td class="center fw-700">${m.memberCount} / ${m.total_seats}</td>
                         <td class="center"><span class="badge ${st.cls}">${st.label}</span></td>
                         <td class="center">
-                          ${
-                            m.status === 'active'
-                              ? `<button type="button" class="btn btn-secondary btn-sm text-danger" data-admin-review="${escapeHtml(m.id)}" data-decision="suspended">স্থগিত করুন</button>`
-                              : `<button type="button" class="btn btn-success btn-sm" data-admin-review="${escapeHtml(m.id)}" data-decision="active">অ্যাক্টিভ করুন</button>`
-                          }
+                          <div style="display:flex;gap:6px;justify-content:center;flex-wrap:wrap;">
+                            <button type="button" class="btn btn-primary btn-sm" data-inspect-mess="${escapeHtml(m.id)}">🔍 তদারকি করুন</button>
+                            ${
+                              m.status === 'active'
+                                ? `<button type="button" class="btn btn-secondary btn-sm text-danger" data-admin-review="${escapeHtml(m.id)}" data-decision="suspended">স্থগিত</button>`
+                                : `<button type="button" class="btn btn-success btn-sm" data-admin-review="${escapeHtml(m.id)}" data-decision="active">অ্যাক্টিভ</button>`
+                            }
+                          </div>
                         </td>
                       </tr>
                     `;

@@ -168,10 +168,14 @@ export function computeMonthlyAccounting({ members = [], meals = [], bazar = [],
 /**
  * Determine effective manager for a mess & given month from monthly_managers records.
  */
-export function resolveEffectiveManagerId(monthlyManagers = [], mess, targetMonth) {
+export function resolveEffectiveManagerId(monthlyManagers = [], mess, targetMonth, members = []) {
   const eligible = monthlyManagers
     .filter((row) => row.month_key <= targetMonth)
     .sort((a, b) => b.month_key.localeCompare(a.month_key));
   if (eligible.length > 0) return eligible[0].manager_user_id;
-  return mess?.created_by || null;
+  // Only fall back to created_by if creator is actually a member of this mess (never a Super Admin)
+  if (mess?.created_by && members.some((m) => m.user_id === mess.created_by && m.status === 'active')) {
+    return mess.created_by;
+  }
+  return null;
 }

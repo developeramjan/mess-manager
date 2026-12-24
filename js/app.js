@@ -209,6 +209,23 @@ async function _doBootstrap() {
     state.profile = ctx.profile;
     state.isSuperAdmin = ctx.isSuperAdmin;
 
+    // Super Admin is completely separate from mess memberships/seats
+    if (state.isSuperAdmin) {
+      state.myMesses = [];
+      state.forceOnboarding = false;
+      state.adminMesses = await adminFetchAllMesses();
+      if (state.activeMessId && state.activeView !== 'admin') {
+        await loadWorkspace();
+      } else {
+        state.activeMessId = null;
+        state.workspace = null;
+        state.accounting = null;
+        state.activeView = 'admin';
+      }
+      render();
+      return;
+    }
+
     state.myMesses = await fetchMyMesses(state.user.id);
 
     const activeEligible = state.myMesses.filter(
@@ -227,10 +244,6 @@ async function _doBootstrap() {
       state.activeMessId = null;
       state.workspace = null;
       state.accounting = null;
-    }
-
-    if (state.isSuperAdmin && (state.activeView === 'admin' || !state.activeMessId)) {
-      state.adminMesses = await adminFetchAllMesses();
     }
 
     if (!state.activeMessId || state.forceOnboarding) {
@@ -1149,9 +1162,29 @@ function bindGlobalEvents() {
       state.forceOnboarding = false;
       closeDrawer();
       if (target === 'admin' && state.isSuperAdmin) {
+        state.activeMessId = null;
+        state.workspace = null;
+        state.accounting = null;
         state.adminMesses = await adminFetchAllMesses();
       }
       render();
+    });
+  });
+
+  // Super Admin Inspect & Support any Mess
+  document.querySelectorAll('[data-inspect-mess]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!state.isSuperAdmin) return;
+      state.activeMessId = btn.dataset.inspectMess;
+      state.activeView = 'dashboard';
+      state.forceOnboarding = false;
+      try {
+        await loadWorkspace();
+        render();
+        showToast(`${state.workspace?.mess?.name || 'মেস'} তদারকি মোডে খোলা হয়েছে।`, 'info');
+      } catch (err) {
+        showToast(err.message || 'মেস লোড করা যায়নি।', 'error');
+      }
     });
   });
 
@@ -1507,6 +1540,7 @@ function bindGlobalEvents() {
     const note = String(fd.get('note') || '').trim();
     const curMonth = getCurrentDhakaMonth();
     if (
+      !state.isSuperAdmin &&
       targetMonth === curMonth &&
       newManagerId !== state.user.id &&
       !confirm('আপনি চলতি মাসের ম্যানেজার দায়িত্ব অন্যজনকে হস্তান্তর করছেন। এতে আপনার চলতি মাসের ম্যানেজার ক্ষমতা সাথে সাথে চলে যাবে। নিশ্চিত?')
